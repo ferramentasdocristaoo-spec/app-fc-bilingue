@@ -62,12 +62,15 @@ async function todasInscricoes(sb: SupabaseClient, publico: Publico): Promise<In
 async function acessosDe(sb: SupabaseClient, emails: string[]): Promise<Map<string, Acesso>> {
   const mapa = new Map<string, Acesso>();
   for (let i = 0; i < emails.length; i += 200) {
-    const { data, error } = await sb.from("approved_emails")
-      .select("email, plan, bloqueado, expires_at, idiomas_liberados").in("email", emails.slice(i, i + 200));
+    const lote = emails.slice(i, i + 200);
+    let { data, error }: { data: Record<string, unknown>[] | null; error: { code?: string } | null } = await sb.from("approved_emails")
+      .select("email, plan, bloqueado, expires_at, idiomas_liberados").in("email", lote);
+    // Produção ainda sem a migração 20261114010000 (coluna idiomas_liberados): lê sem ela (= false).
+    if (error?.code === "42703") ({ data, error } = await sb.from("approved_emails").select("email, plan, bloqueado, expires_at").in("email", lote));
     if (error) throw new Error(`acessos_${error.code ?? "erro"}`);
     for (const a of data ?? []) {
       mapa.set(String(a.email).toLowerCase(), {
-        plan: a.plan ?? null, bloqueado: a.bloqueado === true, expires_at: a.expires_at ?? null, idiomas_liberados: a.idiomas_liberados === true,
+        plan: (a.plan as string | null) ?? null, bloqueado: a.bloqueado === true, expires_at: (a.expires_at as string | null) ?? null, idiomas_liberados: a.idiomas_liberados === true,
       });
     }
   }
