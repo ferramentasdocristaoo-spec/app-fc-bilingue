@@ -13,7 +13,7 @@
   ],
   "vars": {
     "SUPABASE_URL": "https://rwyyggtsjbwnwzsnlkgy.supabase.co",
-    "ALLOWED_ORIGINS": "https://app-fc-bilingue.pages.dev,https://app.herramientasdelcristiano.com,https://reforma.app-fc-bilingue.pages.dev,https://reforma.fc-bilingue-previa.pages.dev",
+    "ALLOWED_ORIGINS": "https://app-fc-bilingue.pages.dev,https://app.herramientasdelcristiano.com,https://app.ferramentasdocristao.com,https://reforma.app-fc-bilingue.pages.dev,https://reforma.fc-bilingue-previa.pages.dev",
     // Transição: aceita o login antigo (só e-mail) até o link mágico estar ligado no app.
     "ALLOW_LEGACY_EMAIL": "true",
     "PUBLIC_BASE_URL": "https://fc-bilingue-content.ferramentasdocristaoo.workers.dev",
