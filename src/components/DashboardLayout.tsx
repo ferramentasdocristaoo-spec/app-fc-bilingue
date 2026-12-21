@@ -61,9 +61,10 @@ const DashboardLayout = () => {
       <div className="h-dvh min-h-0 flex w-full overflow-hidden">
         {/* Celular: folha de cartõezinhos (MenuSheet, dentro da BottomNav). Desktop: Dock embaixo, sem lateral. */}
         <div className="flex-1 flex flex-col min-w-0">
+          {/* Topo com a área segura do iPhone (relógio/notch): sem isto, no app instalado o cabeçalho fica escondido atrás da barra de status. */}
           {/* Desktop: grelha marca | bandeiras | tema. De 768 a 1023 px as bandeiras centram no espaço que sobra;
               a partir de 1024 px as três colunas das pontas são iguais e as bandeiras ficam no centro exato do ecrã. */}
-          <header className="h-14 flex items-center justify-between gap-1 border-b border-rule-soft bg-background px-1 shrink-0 md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-3 md:px-6 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <header className="h-[calc(3.5rem+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] flex items-center justify-between gap-1 border-b border-rule-soft bg-background px-1 shrink-0 md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-3 md:px-6 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <div className="flex min-w-0 items-center md:hidden">
               <MenuButton open={menuOpen} onOpen={() => setMenuOpen(true)} />
               {/* Celular: o nome inteiro não cabe, então entra o brasão; fora do início, a seta para o nível acima. */}
