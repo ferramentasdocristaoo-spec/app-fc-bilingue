@@ -73,12 +73,12 @@ const DashboardLayout = () => {
                   <ArrowLeft className="h-5 w-5" />
                 </Link>
               ) : (
-                <img src={appLogo(i18n.resolvedLanguage || i18n.language)} alt={t("appName")} className="ml-1 h-9 w-9 object-contain" />
+                <img src={appLogo(i18n.resolvedLanguage || i18n.language)} alt={t("appName")} className="ml-1 h-10 w-auto shrink-0" />
               )}
             </div>
             {/* Desktop: a marca que antes ficava no topo da lateral. */}
             <Link to="/" className="hidden min-w-0 items-center gap-3 md:flex">
-              <img src={appLogo(i18n.resolvedLanguage || i18n.language)} alt="" className="h-9 w-9 object-contain" />
+              <img src={appLogo(i18n.resolvedLanguage || i18n.language)} alt="" className="h-9 w-auto shrink-0" />
               <span className="font-brand truncate text-[0.9375rem] font-semibold tracking-[0.06em] text-gold-ink">{t("appName")}</span>
             </Link>
             {/* Desktop: bandeiras dos idiomas no meio, no alto (um toque troca o idioma). */}
