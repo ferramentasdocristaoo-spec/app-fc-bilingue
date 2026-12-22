@@ -409,3 +409,8 @@ Feito por Aoliabe (Criação/UI). Só a tela de Início (`src/pages/Index.tsx` +
 ## 2026-11-14 · Push e deploy da prévia feitos (Jarvis)
 - `app-novo` (cfb7810) enviado para `origin/app-novo`; build do `wt-final` publicado na prévia `reforma` (deploy 92844db3). Produção e `origin/main` intactos. O build no checkout principal falha por falta de `@fontsource/cormorant-garamond` no node_modules de lá (rodar `npm install` ali se for buildar fora do wt-final).
 - 2026-11-14 · Produção promovida a pedido do dono: deploy fea8380d em `main` do Pages e `origin/main` = cfb7810. Rollback pelo painel para `1663cbbd…` se precisar.
+
+## 2026-12-02 · Banco pausado + e-mail com maiúscula (Jarvis)
+- O Supabase `rwyyggtsjbwnwzsnlkgy` (FC PT e ES) estava PAUSADO por inatividade (plano grátis pausa após 7 dias sem uso): login dava "No pudimos comprobar tu acceso". Dono restaurou em 02/12 ~13h.
+- Commit `supabase/migrations/20261202010000_email_sem_maiuscula.sql` (branch publicar-2111): gatilho que guarda o e-mail aprovado em minúsculo + corrige os antigos. Rodar no SQL Editor depois da restauração (copiado para o dono).
+- Falta decidir: algo que mantenha o banco acordado (ex.: cron diário que faz uma leitura), para não pausar de novo.
