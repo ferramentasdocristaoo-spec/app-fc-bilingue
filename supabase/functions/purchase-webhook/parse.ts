@@ -307,3 +307,31 @@ export function aplicarPlanos(atual: EstadoAcesso | null, planos: PlanoSku[], ag
   if (!estado.sku) estado.sku = planos[0].sku;
   return estado;
 }
+
+// ---------- Autenticidade do aviso ----------
+// A KawaiPay (dispatch-webhooks) manda `Authorization: Bearer <token do webhook>` quando o webhook tem
+// token cadastrado. O mesmo valor fica no secret KAWAIPAY_WEBHOOK_TOKEN desta função.
+// - Secret definido: só passa aviso com o token certo (comparação em tempo constante).
+// - Secret vazio: modo de transição (aceita e registra no log), para não recusar compra real
+//   enquanto o token não estiver cadastrado nos dois webhooks do FC na KawaiPay.
+
+export type Autorizacao = { ok: true; modo: "token" | "sem_token" } | { ok: false; motivo: "sem_header" | "token_errado" };
+
+/** Comparação de texto em tempo constante (não revela pelo tempo quantos caracteres batem). */
+export function iguaisTempoConstante(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  let dif = ea.length ^ eb.length;
+  const n = Math.max(ea.length, eb.length);
+  for (let i = 0; i < n; i++) dif |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  return dif === 0;
+}
+
+export function autorizarAviso(authorization: string | null | undefined, tokenEsperado: string | null | undefined): Autorizacao {
+  const esperado = str(tokenEsperado);
+  if (!esperado) return { ok: true, modo: "sem_token" };
+  const h = str(authorization);
+  const recebido = /^bearer\s+/i.test(h) ? h.replace(/^bearer\s+/i, "").trim() : "";
+  if (!recebido) return { ok: false, motivo: "sem_header" };
+  return iguaisTempoConstante(recebido, esperado) ? { ok: true, modo: "token" } : { ok: false, motivo: "token_errado" };
+}

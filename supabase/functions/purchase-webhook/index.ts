@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { aplicarPlanos, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
+import { aplicarPlanos, autorizarAviso, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
 
 // Webhook de compra do FC bilíngue (KawaiPay; formatos antigos continuam aceitos).
 // Regras (14/11/2026, período do evento em 22/12/2026):
@@ -9,6 +9,8 @@ import { aplicarPlanos, chaveDoEvento, lerCompra, planosComPeriodo, type CompraL
 // - reembolso / chargeback bloqueiam. O resto responde 200 "ignored". Nunca 404: a KawaiPay pausa a fila.
 // - Mesmo aviso repetido (chave evento:pedido:e-mail em purchase_webhook_eventos) não aplica de novo.
 // SKU desconhecido não libera nada (a mesma loja vende os e-books da Livraria).
+// Autenticidade (22/12/2026): com o secret KAWAIPAY_WEBHOOK_TOKEN definido, só aceita aviso com
+// `Authorization: Bearer <token>` (o token cadastrado no webhook da KawaiPay); sem ele, 401.
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -20,6 +22,19 @@ const json = (body: unknown, status = 200) =>
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
+
+  // Nunca loga o token: só se veio e o tamanho, para conferir a configuração.
+  const authHeader = req.headers.get("authorization");
+  const aut = autorizarAviso(authHeader, Deno.env.get("KAWAIPAY_WEBHOOK_TOKEN"));
+  if (!aut.ok) {
+    console.warn(`Aviso recusado (${aut.motivo}): Authorization ${authHeader ? `com ${authHeader.length} caracteres` : "ausente"}`);
+    return json({ error: "Não autorizado" }, 401);
+  }
+  if (aut.modo === "sem_token") {
+    console.warn(`KAWAIPAY_WEBHOOK_TOKEN não definido: aviso aceito sem verificar a origem (Authorization ${authHeader ? `com ${authHeader.length} caracteres` : "ausente"}).`);
+  }
 
   try {
     let raw: unknown = null;

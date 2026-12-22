@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarPlanos, calcularValidade, chaveDoEvento, fimDoDiaBrasilia, lerCompra, normalizarEvento, periodoDoEvento, planosComPeriodo,
+  aplicarPlanos, autorizarAviso, calcularValidade, chaveDoEvento, iguaisTempoConstante, fimDoDiaBrasilia, lerCompra, normalizarEvento, periodoDoEvento, planosComPeriodo,
 } from "../../supabase/functions/purchase-webhook/parse";
 
 // Payload no formato que a KawaiPay dispara (dispatch-webhooks): events[0] + order_bumps/upsells no topo.
@@ -284,5 +284,27 @@ describe("purchase-webhook · período do plano no evento (22/12)", () => {
     expect(chaveDoEvento(lerCompra(intlEN("assinatura_renovada", "monthly", { order_uuid: "", order_id: "", renovacao_numero: 3 })))).toBe("assinatura_renovada:sub-en-1:3:john@example.com");
     expect(chaveDoEvento(lerCompra(intlEN("assinatura_renovada", "monthly", { order_uuid: "", order_id: "", subscription_id: "" })))).toBeNull();
     expect(chaveDoEvento(lerCompra({ email: "a@b.com", sku: "KS1" }))).toBeNull();
+  });
+});
+
+describe("autenticidade do aviso (Authorization: Bearer <token do webhook KawaiPay>)", () => {
+  it("com o secret definido, só passa o token certo", () => {
+    expect(autorizarAviso("Bearer tok-123", "tok-123")).toEqual({ ok: true, modo: "token" });
+    expect(autorizarAviso("bearer   tok-123 ", "tok-123")).toEqual({ ok: true, modo: "token" });
+    expect(autorizarAviso("Bearer tok-124", "tok-123")).toEqual({ ok: false, motivo: "token_errado" });
+    expect(autorizarAviso("Bearer tok-1234", "tok-123")).toEqual({ ok: false, motivo: "token_errado" });
+    expect(autorizarAviso("tok-123", "tok-123")).toEqual({ ok: false, motivo: "sem_header" });
+    expect(autorizarAviso(null, "tok-123")).toEqual({ ok: false, motivo: "sem_header" });
+    expect(autorizarAviso("Bearer ", "tok-123")).toEqual({ ok: false, motivo: "sem_header" });
+  });
+  it("sem secret (transição), aceita e marca sem_token", () => {
+    expect(autorizarAviso(null, undefined)).toEqual({ ok: true, modo: "sem_token" });
+    expect(autorizarAviso("Bearer x", "  ")).toEqual({ ok: true, modo: "sem_token" });
+  });
+  it("comparação em tempo constante", () => {
+    expect(iguaisTempoConstante("abc", "abc")).toBe(true);
+    expect(iguaisTempoConstante("abc", "abd")).toBe(false);
+    expect(iguaisTempoConstante("abc", "ab")).toBe(false);
+    expect(iguaisTempoConstante("", "")).toBe(true);
   });
 });
