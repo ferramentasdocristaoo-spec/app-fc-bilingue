@@ -1,5 +1,12 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+## 2026-12-22 · Entrega das assinaturas (Noé) — NO AR, falta o token do webhook
+
+Feito por **Noé** (Tecnologia). Branch `entrega-assinaturas` = `app-novo` + 4 commits.
+- **No ar:** SQL `supabase/sql/2026-12-22-entrega-assinaturas.sql` rodado em produção (rwyyggtsjbwnwzsnlkgy) e função `purchase-webhook` v11 (verify_jwt=false). Testada com e-mails fictícios (compra intl trimestral, aviso repetido, renovação, cancelamento, compra BR 3M, reembolso, SKU desconhecido); linhas de teste apagadas. Backup da v10: `/tmp/fc-pw-backup/body.eszip`.
+- **Falta (segurança):** a função já confere `Authorization: Bearer <token>` quando o secret `KAWAIPAY_WEBHOOK_TOKEN` existe; hoje ele NÃO existe (modo de transição: aceita e loga o tamanho do header). Ordem: (1) cadastrar um token nos webhooks "FC- Assinaturas" e "FC- Assinaturas Gringa" no painel da KawaiPay; (2) gravar o MESMO valor no secret `KAWAIPAY_WEBHOOK_TOKEN` do projeto FC; (3) conferir no log da função que a próxima compra passa ("Acesso liberado"). Inverter a ordem recusa compras reais (401).
+- **Front (não publicado):** idiomas `intl_*` = todos menos pt-BR e "Renovar" levando ao checkout internacional. Até publicar o app, quem compra intl vê os 7 idiomas (inclusive pt-BR).
+
 ## 2026-11-20 · Oficina: PDF com a marca, edição por partes e cópia de segurança
 Feito por **Aoliabe** (Criação, chefe Bezalel). Worktree `wt-oficina`, branch `oficina-pdf` criada do `app-novo` 0d08bb4 (= produção). Commit local `07d95fc`. **Sem push, sem deploy, sem merge.** A `wt-final` (Noé, Jornada) não foi tocada.
 

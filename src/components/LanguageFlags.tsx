@@ -5,7 +5,7 @@ import { ToastAction } from "@/components/ui/toast";
 import { toast } from "@/hooks/use-toast";
 import { Flag } from "@/components/flags/Flag";
 import { setLanguageManually } from "@/i18n";
-import { APP_LANGUAGES, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
+import { APP_LANGUAGES, getPlanoAtual, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
 import type { AppLanguage } from "@/i18n/geo-language";
 import { UPGRADE_IDIOMAS_URL } from "@/lib/planos";
 import "./LanguageFlags.css";
@@ -85,10 +85,12 @@ export const LanguageFlags = ({ variant = "bar", className = "" }: LanguageFlags
   // Aviso curto do adicional de idiomas, com o link de ativar (placeholder em lib/planos.ts).
   const locked = (code: AppLanguage) => {
     const name = APP_LANGUAGES.find((lang) => lang.code === code)?.name ?? code;
+    // Plano internacional: o pt-BR é do plano brasileiro (em reais); sem link para o adicional do Brasil.
+    const intl = getPlanoAtual()?.plan?.startsWith("intl_") === true;
     toast({
       title: t("languages.lockedTitle"),
       description: t("languages.lockedBody", { language: name }),
-      action: (
+      action: intl ? undefined : (
         <ToastAction altText={t("languages.lockedAction")} asChild>
           <a href={UPGRADE_IDIOMAS_URL} target="_blank" rel="noopener noreferrer">{t("languages.lockedAction")}</a>
         </ToastAction>

@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { appLogo } from "@/lib/branding";
-import { RENEW_URL } from "@/lib/planos";
+import { renewUrl } from "@/lib/planos";
 import type { AccessDenied } from "@/hooks/use-auth";
 
 interface AccessDeniedPageProps {
@@ -11,7 +11,7 @@ interface AccessDeniedPageProps {
 
 /**
  * Tela simpática para assinatura vencida ou e-mail bloqueado (14/11/2026).
- * Mesmo desenho editorial do login; o botão principal leva ao checkout (RENEW_URL, placeholder).
+ * Mesmo desenho editorial do login; o botão principal leva ao checkout (renewUrl: Brasil ou internacional pelo plano).
  * Regras da casa: corpo ≥ 17 px, alvos ≥ 44 px (ed-btn), nada abaixo de 14 px.
  */
 const AccessDeniedPage = ({ denied, onBack }: AccessDeniedPageProps) => {
@@ -31,7 +31,7 @@ const AccessDeniedPage = ({ denied, onBack }: AccessDeniedPageProps) => {
 
         <div className="ed-orn w-full !my-8" aria-hidden="true">✦</div>
 
-        <a href={RENEW_URL} target="_blank" rel="noopener noreferrer" className="ed-btn ed-btn-primary w-full">
+        <a href={renewUrl(denied.plan, i18n.resolvedLanguage || i18n.language)} target="_blank" rel="noopener noreferrer" className="ed-btn ed-btn-primary w-full">
           {expired ? t("access.renew") : t("access.subscribeAgain")}
         </a>
         <button type="button" onClick={onBack} className="ed-btn ed-btn-ghost w-full mt-3">

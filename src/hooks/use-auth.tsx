@@ -13,6 +13,8 @@ export type DeniedStatus = "blocked" | "expired";
 export interface AccessDenied {
   status: DeniedStatus;
   email: string;
+  /** plan_name do sku_plans (decide para onde vai o botão Renovar); null/ausente = desconhecido. */
+  plan?: string | null;
 }
 
 interface AuthContextType {
@@ -140,7 +142,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       localStorage.removeItem(AUTH_KEY);
       setPlanoAtual(null);
       setEmail(null);
-      if (info.status === "blocked" || info.status === "expired") setDenied({ status: info.status, email: normalized });
+      if (info.status === "blocked" || info.status === "expired") setDenied({ status: info.status, email: normalized, plan: info.plano?.plan ?? null });
       if (AUTH_MODE !== "email") await supabase.auth.signOut();
     };
 
@@ -183,7 +185,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const normalizedEmail = inputEmail.trim().toLowerCase();
     const info = await checkAccess(normalizedEmail);
     if (info.status === "blocked" || info.status === "expired") {
-      setDenied({ status: info.status, email: normalizedEmail });
+      setDenied({ status: info.status, email: normalizedEmail, plan: info.plano?.plan ?? null });
       return { error: info.status };
     }
     if (info.status !== "ok") return { error: info.status };

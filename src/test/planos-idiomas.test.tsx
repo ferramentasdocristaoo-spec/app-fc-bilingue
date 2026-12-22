@@ -7,7 +7,7 @@ import { MANUAL_LANGUAGE_KEY } from "@/i18n/geo-language";
 import { LanguageFlags } from "@/components/LanguageFlags";
 import { Toaster } from "@/components/ui/toaster";
 import AccessDeniedPage from "@/pages/AccessDeniedPage";
-import { RENEW_URL } from "@/lib/planos";
+import { RENEW_URL, renewUrl } from "@/lib/planos";
 import { AuthProvider, useAuth, SEM_ACCESS_INFO_KEY } from "@/hooks/use-auth";
 
 const rpc = vi.fn();
@@ -44,9 +44,43 @@ describe("Trava de idiomas por plano (idiomasLiberados)", () => {
     expect(idiomaLiberado("pt-BR", { plan: "br_mensal", idiomasLiberados: false })).toBe(true);
   });
 
-  it("adicional de idiomas ou plano internacional: os 7", () => {
+  it("adicional de idiomas: os 7", () => {
     expect(idiomasLiberados({ plan: "br_mensal", idiomasLiberados: true })).toEqual(TODOS);
-    expect(idiomasLiberados({ plan: "intl_mensal", idiomasLiberados: false })).toEqual(TODOS);
+    expect(idiomasLiberados({ plan: "intl_mensal", idiomasLiberados: true })).toEqual(TODOS);
+  });
+
+  it("plano internacional: todos os idiomas MENOS o pt-BR (regra do dono, 22/12)", () => {
+    for (const plan of ["intl_mensal", "intl_3m", "intl_6m", "intl_12m"]) {
+      expect(idiomasLiberados({ plan, idiomasLiberados: false }), plan).toEqual(TODOS.filter((c) => c !== "pt-BR"));
+    }
+    expect(idiomaLiberado("pt-BR", { plan: "intl_12m", idiomasLiberados: false })).toBe(false);
+    expect(idiomaLiberado("pt-PT", { plan: "intl_12m", idiomasLiberados: false })).toBe(true);
+  });
+
+  it("bandeiras: plano intl deixa só o pt-BR apagado", () => {
+    setPlanoAtual({ plan: "intl_mensal", idiomasLiberados: false });
+    render(<LanguageFlags />);
+    const travadas = document.querySelectorAll(".lang-flag-btn.is-locked");
+    expect(travadas).toHaveLength(1);
+    expect(travadas[0].getAttribute("aria-label")).toMatch(/^Português \(Brasil\)/);
+  });
+
+  it("bandeiras: plano intl tocando no pt-BR mostra o aviso SEM link para o adicional do Brasil", async () => {
+    setPlanoAtual({ plan: "intl_12m", idiomasLiberados: false });
+    render(<><LanguageFlags /><Toaster /></>);
+    fireEvent.click(document.querySelector(".lang-flag-btn.is-locked")!);
+    await waitFor(() => expect(screen.getAllByText(i18n.t("languages.lockedTitle")).length).toBeGreaterThan(0));
+    expect(screen.queryByRole("link", { name: i18n.t("languages.lockedAction") })).toBeNull();
+  });
+
+  it("renovar: plano intl vai ao checkout internacional do idioma; br e desconhecido, à página do Brasil", () => {
+    expect(renewUrl("intl_3m", "en")).toBe("https://app.kawaipay.com/checkout/10849");
+    expect(renewUrl("intl_3m", "de")).toBe("https://app.kawaipay.com/checkout/10855");
+    expect(renewUrl("intl_mensal", "pt-PT")).toBe("https://app.kawaipay.com/checkout/10854");
+    expect(renewUrl("intl_mensal", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10854");
+    expect(renewUrl("intl_mensal", "ja")).toBe("https://app.kawaipay.com/checkout/10849");
+    expect(renewUrl("br_12m", "en")).toBe(RENEW_URL);
+    expect(renewUrl(null, "en")).toBe(RENEW_URL);
   });
 
   it("o plano fica guardado no aparelho e é lido sem argumento", () => {
