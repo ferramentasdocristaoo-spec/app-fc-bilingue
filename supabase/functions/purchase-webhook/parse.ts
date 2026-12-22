@@ -5,12 +5,28 @@
 // product_id, product_sku, status, … } }], order_bumps: [{ product_id, product_sku, … }], upsells: [...] }.
 // Formatos antigos (Hotmart, Kiwify, Eduzz, campo direto) continuam aceitos como "liberar".
 
-export type Acao = "liberar" | "bloquear" | "ignorar";
+export type Acao = "liberar" | "bloquear" | "manter" | "ignorar";
 
 export interface ItemCompra {
   /** Identificadores possíveis do produto: o sku_plans.sku pode ser o SKU ou o id da KawaiPay. */
   candidatos: string[];
   origem: "principal" | "bump" | "upsell";
+}
+
+/**
+ * Período da assinatura informado pela própria KawaiPay (commits "tipo de venda e período do plano em
+ * todos os eventos"): billing_interval / periodo_plano_meses / acesso_valido_ate / subscription_id /
+ * renovacao_numero. Os produtos internacionais têm 4 planos no MESMO produto, então a duração só vem daqui.
+ */
+export interface PeriodoEvento {
+  /** Meses do plano (monthly=1, quarterly=3, semiannual=6, yearly=12); null = o evento não informou. */
+  meses: number | null;
+  /** Fim do período pago (AAAA-MM-DD em Brasília) mandado pela KawaiPay; null = não veio. */
+  validoAte: string | null;
+  assinaturaId: string | null;
+  renovacaoNumero: number | null;
+  /** Id do pedido (uuid; cada renovação gera pedido novo na KawaiPay). */
+  pedidoId: string | null;
 }
 
 export interface CompraLida {
@@ -19,12 +35,19 @@ export interface CompraLida {
   evento: string;
   email: string | null;
   itens: ItemCompra[];
+  periodo: PeriodoEvento;
 }
 
 /** Eventos que liberam acesso. Renovação da assinatura chega como evento próprio (não repete compra_aprovada). */
 const LIBERAM = new Set(["compra_aprovada", "assinatura_renovada"]);
 /** Eventos que tiram o acesso. */
 const BLOQUEIAM = new Set(["reembolso", "chargeback", "estorno"]);
+/**
+ * Eventos que NÃO mexem na validade: assinatura cancelada mantém o acesso até o fim do período já pago
+ * (a validade gravada vence sozinha); atrasada idem — se a KawaiPay conseguir cobrar, chega
+ * assinatura_renovada e estende. Só ficam registrados em approved_emails.assinatura_status.
+ */
+const MANTEM = new Set(["assinatura_cancelada", "assinatura_atrasada"]);
 /** Status de pedido que valem como aprovado quando o evento não vem nomeado. */
 const STATUS_APROVADO = new Set(["paid", "approved", "aprovado", "pago", "completed"]);
 const STATUS_REEMBOLSO = new Set(["refunded", "reembolsado", "chargeback", "charged_back"]);
@@ -46,7 +69,8 @@ export function normalizarEvento(ev: Obj): string {
 function acaoDoEvento(evento: string, status: string): Acao {
   if (LIBERAM.has(evento)) return "liberar";
   if (BLOQUEIAM.has(evento) || evento.includes("reembols") || evento.includes("chargeback")) return "bloquear";
-  if (evento) return "ignorar"; // compra_recusada, pix_gerado, carrinho_abandonado, assinatura_cancelada…
+  if (MANTEM.has(evento)) return "manter";
+  if (evento) return "ignorar"; // compra_recusada, pix_gerado, carrinho_abandonado…
   const s = status.toLowerCase();
   if (STATUS_APROVADO.has(s)) return "liberar";
   if (STATUS_REEMBOLSO.has(s)) return "bloquear";
@@ -102,18 +126,61 @@ function itensExtras(body: Obj, chave: "order_bumps" | "upsells", origem: ItemCo
     .filter((item) => item.candidatos.length > 0);
 }
 
+const MESES_DO_INTERVALO: Record<string, number> = {
+  monthly: 1, mensal: 1, month: 1,
+  quarterly: 3, trimestral: 3,
+  semiannual: 6, semestral: 6, semiannually: 6,
+  yearly: 12, anual: 12, annual: 12, year: 12,
+};
+
+const PERIODO_VAZIO: PeriodoEvento = { meses: null, validoAte: null, assinaturaId: null, renovacaoNumero: null, pedidoId: null };
+
+/** Período do plano lido do evento. Semanal (meses 0) e valores estranhos ficam null (vale o sku_plans). */
+export function periodoDoEvento(data: Obj): PeriodoEvento {
+  let meses: number | null = MESES_DO_INTERVALO[str(data.billing_interval).toLowerCase()] ?? null;
+  if (meses === null) {
+    const n = Number(data.periodo_plano_meses);
+    if (Number.isInteger(n) && n > 0 && n <= 36) meses = n;
+  }
+  const ate = str(data.acesso_valido_ate);
+  const renov = Number(data.renovacao_numero);
+  return {
+    meses,
+    validoAte: /^\d{4}-\d{2}-\d{2}$/.test(ate) ? ate : null,
+    assinaturaId: str(data.subscription_id) || null,
+    renovacaoNumero: str(data.renovacao_numero) !== "" && Number.isInteger(renov) && renov >= 0 ? renov : null,
+    pedidoId: str(data.order_uuid) || str(data.order_id) || null,
+  };
+}
+
+/**
+ * Chave do evento para não aplicar duas vezes o mesmo aviso (a KawaiPay reenvia; adquirentes repetem).
+ * evento + pedido + e-mail: cada cobrança (inclusive cada renovação no Stripe/Pagar.me/Asaas) tem
+ * pedido novo, e o e-mail entra para o "reenviar webhook" depois de corrigir o e-mail funcionar.
+ * Sem pedido, a renovação usa assinatura + número. null = sem como identificar: processa sem trava.
+ */
+export function chaveDoEvento(c: Pick<CompraLida, "evento" | "periodo" | "email">): string | null {
+  if (!c.evento || !c.email) return null;
+  const p = c.periodo;
+  if (p.pedidoId) return `${c.evento}:${p.pedidoId}:${c.email}`;
+  if (c.evento === "assinatura_renovada" && p.assinaturaId && p.renovacaoNumero !== null) {
+    return `${c.evento}:${p.assinaturaId}:${p.renovacaoNumero}:${c.email}`;
+  }
+  return null;
+}
+
 /** Lê o payload num formato único. Nunca lança: payload estranho vira acao "ignorar". */
 export function lerCompra(raw: unknown): CompraLida {
   // A KawaiPay pode mandar o corpo embrulhado ({ body: {...} }) ou numa lista.
   let body: unknown = raw;
   if (Array.isArray(body)) body = body[0];
   if (isObj(body) && isObj(body.body) && (Array.isArray(body.body.events) || body.body.customer_email)) body = body.body;
-  if (!isObj(body)) return { acao: "ignorar", evento: "", email: null, itens: [] };
+  if (!isObj(body)) return { acao: "ignorar", evento: "", email: null, itens: [], periodo: PERIODO_VAZIO };
 
   const events = Array.isArray(body.events) ? body.events.filter(isObj) : [];
   const ev = events[0] ?? null;
   // Formato KawaiPay com a lista de eventos vazia: nada a fazer.
-  if (Array.isArray(body.events) && !ev) return { acao: "ignorar", evento: "", email: null, itens: [] };
+  if (Array.isArray(body.events) && !ev) return { acao: "ignorar", evento: "", email: null, itens: [], periodo: PERIODO_VAZIO };
   const data: Obj = ev ? (isObj(ev.data) ? ev.data : ev) : body;
   const evento = ev ? normalizarEvento(ev) : "";
   const status = str(data.status);
@@ -129,7 +196,8 @@ export function lerCompra(raw: unknown): CompraLida {
   itens.push(...itensExtras(body, "order_bumps", "bump"));
   itens.push(...itensExtras(body, "upsells", "upsell"));
 
-  return { acao, evento, email, itens };
+  const periodo = ev ? periodoDoEvento(data) : PERIODO_VAZIO;
+  return { acao, evento, email, itens, periodo };
 }
 
 export interface PlanoSku {
@@ -137,6 +205,53 @@ export interface PlanoSku {
   plan_name: string;
   months: number;
   unlocks_languages?: boolean | null;
+  /** Só do plano do produto principal: fim do período pago informado pela KawaiPay (piso da validade). */
+  valido_ate?: string | null;
+  /** Plano do produto principal do pedido: é o nome que fica gravado (upsell/bump não troca o plano). */
+  principal?: boolean;
+}
+
+const SUFIXO_MESES: Record<number, string> = { 1: "mensal", 3: "3m", 6: "6m", 12: "12m" };
+
+/**
+ * Junta o que veio do sku_plans com o período do evento, só no item PRINCIPAL (bump/upsell são outros produtos):
+ * - intl_*: months passa a ser o do evento (4 planos no mesmo SKU) e o nome vira intl_mensal/_3m/_6m/_12m;
+ * - br_*: months do sku_plans (um produto por plano);
+ * - SKU e uuid do mesmo produto contam uma vez só;
+ * - valido_ate do evento vai junto, como piso.
+ * SKU com months = 0 (adicional de idiomas) continua sem validade.
+ */
+export function planosComPeriodo(compra: Pick<CompraLida, "itens" | "periodo">, planos: PlanoSku[]): PlanoSku[] {
+  const { meses, validoAte } = compra.periodo;
+  const saida: PlanoSku[] = [];
+  const usados = new Set<PlanoSku>();
+  for (const item of compra.itens) {
+    // SKU e id do MESMO produto podem estar os dois no sku_plans: um item vale um plano só
+    // (senão a validade somaria duas vezes). Preferência: o que dá validade.
+    const doItem = planos.filter((p) => item.candidatos.includes(p.sku) && !usados.has(p));
+    if (doItem.length === 0) continue;
+    const p = doItem.find((x) => x.months > 0) ?? doItem[0];
+    doItem.forEach((x) => usados.add(x));
+    const out: PlanoSku = { ...p };
+    if (item.origem === "principal" && p.months > 0) {
+      out.principal = true;
+      // Só o intl tem vários planos no mesmo produto. No BR o produto É o plano: vale o sku_plans
+      // (a KawaiPay preenche "monthly" quando a assinatura não tem período gravado).
+      if (meses && meses > 0 && p.plan_name.startsWith("intl_")) {
+        out.months = meses;
+        out.plan_name = `intl_${SUFIXO_MESES[meses] ?? `${meses}m`}`;
+      }
+      if (validoAte) out.valido_ate = validoAte;
+    }
+    saida.push(out);
+  }
+  return saida;
+}
+
+/** Fim do dia AAAA-MM-DD em Brasília (UTC−3, sem horário de verão desde 2019), em ISO UTC. */
+export function fimDoDiaBrasilia(dia: string): string | null {
+  const d = new Date(`${dia}T23:59:59.000-03:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 export interface EstadoAcesso {
@@ -180,9 +295,14 @@ export function aplicarPlanos(atual: EstadoAcesso | null, planos: PlanoSku[], ag
   const comValidade = planos.filter((p) => p.months > 0).sort((a, b) => b.months - a.months);
   for (const p of comValidade) {
     estado.expires_at = calcularValidade(estado.expires_at, p.months, agora);
+    // Piso: a KawaiPay diz até quando o período está pago; nunca fica antes disso.
+    const piso = p.valido_ate ? fimDoDiaBrasilia(p.valido_ate) : null;
+    if (piso && new Date(piso) > new Date(estado.expires_at)) estado.expires_at = piso;
     estado.plan = p.plan_name;
     estado.sku = p.sku;
   }
+  const doPrincipal = comValidade.find((p) => p.principal);
+  if (doPrincipal) { estado.plan = doPrincipal.plan_name; estado.sku = doPrincipal.sku; }
   if (planos.some((p) => p.unlocks_languages)) estado.idiomas_liberados = true;
   if (!estado.sku) estado.sku = planos[0].sku;
   return estado;

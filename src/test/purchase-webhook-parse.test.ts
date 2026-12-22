@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { aplicarPlanos, calcularValidade, lerCompra, normalizarEvento } from "../../supabase/functions/purchase-webhook/parse";
+import {
+  aplicarPlanos, calcularValidade, chaveDoEvento, fimDoDiaBrasilia, lerCompra, normalizarEvento, periodoDoEvento, planosComPeriodo,
+} from "../../supabase/functions/purchase-webhook/parse";
 
 // Payload no formato que a KawaiPay dispara (dispatch-webhooks): events[0] + order_bumps/upsells no topo.
 const kawaipay = (event_key: string, extra: Record<string, unknown> = {}, data: Record<string, unknown> = {}) => ({
@@ -49,10 +51,15 @@ describe("purchase-webhook · leitura do payload da KawaiPay", () => {
     expect(lerCompra(kawaipay("chargeback", {}, { status: "charged_back" })).acao).toBe("bloquear");
   });
 
-  it("compra_recusada, pix_gerado, carrinho_abandonado e assinatura_cancelada são ignorados", () => {
-    for (const ev of ["compra_recusada", "pix_gerado", "carrinho_abandonado", "assinatura_cancelada", "assinatura_atrasada", "boleto_gerado"]) {
+  it("compra_recusada, pix_gerado, carrinho_abandonado e boleto_gerado são ignorados", () => {
+    for (const ev of ["compra_recusada", "pix_gerado", "carrinho_abandonado", "boleto_gerado", "pix_expirado"]) {
       expect(lerCompra(kawaipay(ev)).acao, ev).toBe("ignorar");
     }
+  });
+
+  it("assinatura_cancelada e assinatura_atrasada mantêm o acesso até o fim do período pago (ação 'manter')", () => {
+    expect(lerCompra(kawaipay("assinatura_cancelada", {}, { status: "cancelada" })).acao).toBe("manter");
+    expect(lerCompra(kawaipay("assinatura_atrasada", {}, { status: "atrasada" })).acao).toBe("manter");
   });
 
   it("order bump do adicional de idiomas entra como item separado; bump reembolsado não entra", () => {
@@ -129,11 +136,153 @@ describe("purchase-webhook · validade e planos", () => {
     expect(aplicarPlanos(atual, [planos.idiomas], agora)).toEqual({ plan: "br_12m", expires_at: "2027-06-01T00:00:00.000Z", idiomas_liberados: true, sku: "FC-ADICIONAL-IDIOMAS" });
   });
 
-  it("aplicarPlanos: plano internacional libera os idiomas", () => {
-    expect(aplicarPlanos(null, [planos.intl], agora)).toMatchObject({ plan: "intl_mensal", idiomas_liberados: true });
+  it("aplicarPlanos: plano internacional não liga o adicional (o app dá os 6 idiomas pelo nome intl_*)", () => {
+    const intl = { sku: "KS10834", plan_name: "intl_mensal", months: 1, unlocks_languages: false };
+    expect(aplicarPlanos(null, [intl], agora)).toMatchObject({ plan: "intl_mensal", idiomas_liberados: false });
   });
 
   it("aplicarPlanos: SKU desconhecido → null (nada liberado)", () => {
     expect(aplicarPlanos(null, [], agora)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 22/12/2026 · Período do plano vindo do evento (KawaiPay: billing_interval, periodo_plano_meses,
+// acesso_valido_ate, subscription_id, renovacao_numero) — produtos intl têm 4 planos no mesmo SKU.
+// ---------------------------------------------------------------------------------------------
+
+// sku_plans como fica no SQL de 22/12 (SKU e uuid do mesmo produto cadastrados).
+const SKU_PLANS = {
+  br3Sku: { sku: "KS10595", plan_name: "br_3m", months: 3, unlocks_languages: false },
+  br3Id: { sku: "767e7c85-a369-4b9b-a934-d620387c1e6c", plan_name: "br_3m", months: 3, unlocks_languages: false },
+  enSku: { sku: "KS10834", plan_name: "intl_mensal", months: 1, unlocks_languages: false },
+  enId: { sku: "1e2b6228-897c-4213-9ef6-9526ee87988e", plan_name: "intl_mensal", months: 1, unlocks_languages: false },
+  idiomas: { sku: "FC-ADICIONAL-IDIOMAS", plan_name: "adicional_idiomas", months: 0, unlocks_languages: true },
+};
+
+const intlEN = (event_key: string, interval: string, extra: Record<string, unknown> = {}) =>
+  kawaipay(event_key, {}, {
+    product_id: "1e2b6228-897c-4213-9ef6-9526ee87988e", product_sku: "KS10834", product_name: "FC — Subscription (USD)",
+    customer_email: "john@example.com", status: "paid", order_id: "5001", order_uuid: "ord-uuid-5001",
+    price_type: "recurring", billing_interval: interval, subscription_id: "sub-en-1", sale_type: "main",
+    tipo_venda: "assinatura", periodo_plano_meses: { monthly: 1, quarterly: 3, semiannual: 6, yearly: 12 }[interval] ?? 0,
+    renovacao_numero: 0, acesso_valido_ate: "",
+    ...extra,
+  });
+
+describe("purchase-webhook · período do plano no evento (22/12)", () => {
+  const agora = new Date("2026-12-22T15:00:00.000Z");
+  const linhasEN = [SKU_PLANS.enSku, SKU_PLANS.enId];
+
+  it("lê billing_interval → meses (monthly=1, quarterly=3, semiannual=6, yearly=12)", () => {
+    for (const [interval, meses] of [["monthly", 1], ["quarterly", 3], ["semiannual", 6], ["yearly", 12]] as const) {
+      expect(lerCompra(intlEN("compra_aprovada", interval)).periodo.meses, interval).toBe(meses);
+    }
+  });
+
+  it("sem billing_interval usa periodo_plano_meses; semanal/estranho fica null (vale o sku_plans)", () => {
+    expect(periodoDoEvento({ periodo_plano_meses: 6 }).meses).toBe(6);
+    expect(periodoDoEvento({ billing_interval: "weekly", periodo_plano_meses: 0 }).meses).toBeNull();
+    expect(periodoDoEvento({}).meses).toBeNull();
+    expect(periodoDoEvento({ acesso_valido_ate: "22/12/2026" }).validoAte).toBeNull();
+    expect(periodoDoEvento({ acesso_valido_ate: "2027-01-21" }).validoAte).toBe("2027-01-21");
+  });
+
+  it("intl: o MESMO produto vira intl_mensal / intl_3m / intl_6m / intl_12m pelo período do evento", () => {
+    const esperado = { monthly: ["intl_mensal", "2027-01-22T15:00:00.000Z"], quarterly: ["intl_3m", "2027-03-22T15:00:00.000Z"], semiannual: ["intl_6m", "2027-06-22T15:00:00.000Z"], yearly: ["intl_12m", "2027-12-22T15:00:00.000Z"] } as const;
+    for (const [interval, [plan, validade]] of Object.entries(esperado)) {
+      const compra = lerCompra(intlEN("compra_aprovada", interval));
+      const r = aplicarPlanos(null, planosComPeriodo(compra, linhasEN), agora);
+      expect(r, interval).toMatchObject({ plan, expires_at: validade, idiomas_liberados: false });
+    }
+  });
+
+  it("SKU e uuid do mesmo produto no sku_plans contam UMA vez (anual não vira 24 meses)", () => {
+    const compra = lerCompra(intlEN("compra_aprovada", "yearly"));
+    const p = planosComPeriodo(compra, linhasEN);
+    expect(p).toHaveLength(1);
+    expect(aplicarPlanos(null, p, agora)?.expires_at).toBe("2027-12-22T15:00:00.000Z");
+  });
+
+  it("BR: o produto É o plano — evento com 'monthly' (padrão da KawaiPay) não encurta o 12M", () => {
+    const anual = { sku: "KS10597", plan_name: "br_12m", months: 12, unlocks_languages: false };
+    const compra = lerCompra(kawaipay("compra_aprovada", {}, { product_sku: "KS10597", billing_interval: "monthly" }));
+    expect(aplicarPlanos(null, planosComPeriodo(compra, [anual]), agora)).toMatchObject({ plan: "br_12m", expires_at: "2027-12-22T15:00:00.000Z" });
+  });
+
+  it("plano gravado é o do produto principal, mesmo com upsell de outro plano", () => {
+    const compra = lerCompra(intlEN("compra_aprovada", "yearly", {}));
+    (compra.itens as { candidatos: string[]; origem: string }[]).push({ candidatos: ["KS10594"], origem: "upsell" });
+    const mensalBR = { sku: "KS10594", plan_name: "br_mensal", months: 1, unlocks_languages: false };
+    expect(aplicarPlanos(null, planosComPeriodo(compra, [...linhasEN, mensalBR]), agora)?.plan).toBe("intl_12m");
+  });
+
+  it("BR: produto 3M com billing_interval quarterly → br_3m, 3 meses", () => {
+    const compra = lerCompra(kawaipay("compra_aprovada", {}, {
+      product_id: "767e7c85-a369-4b9b-a934-d620387c1e6c", product_sku: "KS10595", billing_interval: "quarterly", subscription_id: "sub-br-1", order_uuid: "o-br-1",
+    }));
+    const r = aplicarPlanos(null, planosComPeriodo(compra, [SKU_PLANS.br3Sku, SKU_PLANS.br3Id]), agora);
+    expect(r).toMatchObject({ plan: "br_3m", expires_at: "2027-03-22T15:00:00.000Z", idiomas_liberados: false });
+  });
+
+  it("BR sem período no evento (payload antigo): vale o months do sku_plans", () => {
+    const compra = lerCompra(kawaipay("compra_aprovada", {}, { product_sku: "KS10595", product_id: "x" }));
+    expect(compra.periodo.meses).toBeNull();
+    expect(aplicarPlanos(null, planosComPeriodo(compra, [SKU_PLANS.br3Sku]), agora)?.expires_at).toBe("2027-03-22T15:00:00.000Z");
+  });
+
+  it("renovação antes de vencer estende a partir da validade atual", () => {
+    const atual = { plan: "intl_3m", expires_at: "2027-01-10T12:00:00.000Z", idiomas_liberados: false };
+    const compra = lerCompra(intlEN("assinatura_renovada", "quarterly", { sale_type: "renewal", renovacao_numero: 1 }));
+    expect(compra.acao).toBe("liberar");
+    expect(aplicarPlanos(atual, planosComPeriodo(compra, linhasEN), agora)).toMatchObject({ plan: "intl_3m", expires_at: "2027-04-10T12:00:00.000Z" });
+  });
+
+  it("renovação depois de vencida conta de hoje", () => {
+    const atual = { plan: "br_mensal", expires_at: "2026-12-01T12:00:00.000Z", idiomas_liberados: true };
+    const compra = lerCompra(kawaipay("assinatura_renovada", {}, { product_sku: "KS10594", billing_interval: "monthly", subscription_id: "s", renovacao_numero: 2 }));
+    const mensal = { sku: "KS10594", plan_name: "br_mensal", months: 1, unlocks_languages: false };
+    expect(aplicarPlanos(atual, planosComPeriodo(compra, [mensal]), agora)).toMatchObject({ plan: "br_mensal", expires_at: "2027-01-22T15:00:00.000Z", idiomas_liberados: true });
+  });
+
+  it("acesso_valido_ate da KawaiPay é piso: a validade nunca fica antes do fim do período pago", () => {
+    const compra = lerCompra(intlEN("compra_aprovada", "monthly", { acesso_valido_ate: "2027-02-05" }));
+    const r = aplicarPlanos(null, planosComPeriodo(compra, linhasEN), agora);
+    expect(r?.expires_at).toBe(fimDoDiaBrasilia("2027-02-05"));
+    expect(fimDoDiaBrasilia("2027-02-05")).toBe("2027-02-06T02:59:59.000Z");
+    // Validade calculada já maior que o piso: fica a calculada.
+    const r2 = aplicarPlanos(null, planosComPeriodo(lerCompra(intlEN("compra_aprovada", "monthly", { acesso_valido_ate: "2027-01-01" })), linhasEN), agora);
+    expect(r2?.expires_at).toBe("2027-01-22T15:00:00.000Z");
+  });
+
+  it("período do evento vale só para o produto principal; o bump de idiomas continua sem validade", () => {
+    const compra = lerCompra(kawaipay("compra_aprovada", {
+      order_bumps: [{ product_id: "bump-uuid", product_sku: "FC-ADICIONAL-IDIOMAS", status: "paid" }],
+    }, { product_sku: "KS10595", product_id: "767e7c85-a369-4b9b-a934-d620387c1e6c", billing_interval: "quarterly" }));
+    const p = planosComPeriodo(compra, [SKU_PLANS.br3Sku, SKU_PLANS.idiomas]);
+    expect(p.find((x) => x.sku === "FC-ADICIONAL-IDIOMAS")?.months).toBe(0);
+    expect(aplicarPlanos(null, p, agora)).toMatchObject({ plan: "br_3m", idiomas_liberados: true, expires_at: "2027-03-22T15:00:00.000Z" });
+  });
+
+  it("cancelamento e atraso: ação 'manter' (validade não muda)", () => {
+    expect(lerCompra(intlEN("assinatura_cancelada", "yearly", { status: "cancelada" })).acao).toBe("manter");
+    expect(lerCompra(intlEN("assinatura_atrasada", "monthly", { status: "atrasada" })).acao).toBe("manter");
+  });
+
+  it("reembolso e chargeback do plano intl bloqueiam", () => {
+    expect(lerCompra(intlEN("reembolso", "monthly", { status: "reembolsado" })).acao).toBe("bloquear");
+    expect(lerCompra(intlEN("chargeback", "monthly", { status: "chargeback" })).acao).toBe("bloquear");
+  });
+
+  it("chave do evento: evento + pedido + e-mail (cada renovação tem pedido novo); sem pedido, renovação por assinatura + número", () => {
+    expect(chaveDoEvento(lerCompra(intlEN("compra_aprovada", "monthly")))).toBe("compra_aprovada:ord-uuid-5001:john@example.com");
+    // Renovações diferentes = pedidos diferentes = chaves diferentes (cada uma estende).
+    expect(chaveDoEvento(lerCompra(intlEN("assinatura_renovada", "monthly", { order_uuid: "ord-ren-1" })))).toBe("assinatura_renovada:ord-ren-1:john@example.com");
+    expect(chaveDoEvento(lerCompra(intlEN("assinatura_renovada", "monthly", { order_uuid: "ord-ren-2" })))).toBe("assinatura_renovada:ord-ren-2:john@example.com");
+    // E-mail corrigido na KawaiPay e reenviado: chave nova, aplica para o e-mail certo.
+    expect(chaveDoEvento(lerCompra(intlEN("compra_aprovada", "monthly", { customer_email: "john@gmail.com" })))).toBe("compra_aprovada:ord-uuid-5001:john@gmail.com");
+    expect(chaveDoEvento(lerCompra(intlEN("assinatura_renovada", "monthly", { order_uuid: "", order_id: "", renovacao_numero: 3 })))).toBe("assinatura_renovada:sub-en-1:3:john@example.com");
+    expect(chaveDoEvento(lerCompra(intlEN("assinatura_renovada", "monthly", { order_uuid: "", order_id: "", subscription_id: "" })))).toBeNull();
+    expect(chaveDoEvento(lerCompra({ email: "a@b.com", sku: "KS1" }))).toBeNull();
   });
 });

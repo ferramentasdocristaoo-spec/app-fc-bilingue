@@ -1,10 +1,14 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { aplicarPlanos, lerCompra, type EstadoAcesso, type PlanoSku } from "./parse.ts";
+import { aplicarPlanos, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
 
 // Webhook de compra do FC bilíngue (KawaiPay; formatos antigos continuam aceitos).
-// Regras (14/11/2026): compra_aprovada / assinatura_renovada liberam e estendem a validade;
-// reembolso / chargeback bloqueiam; o resto responde 200 "ignored". Nunca 404: a KawaiPay
-// pausa a fila. SKU desconhecido não libera nada (a mesma loja vende os e-books da Livraria).
+// Regras (14/11/2026, período do evento em 22/12/2026):
+// - compra_aprovada / assinatura_renovada liberam e estendem a validade a partir da validade atual,
+//   pelo período que a KawaiPay manda no evento (billing_interval); sem período, vale o months do sku_plans.
+// - assinatura_cancelada / assinatura_atrasada: acesso fica até o fim do período já pago (só registra o status).
+// - reembolso / chargeback bloqueiam. O resto responde 200 "ignored". Nunca 404: a KawaiPay pausa a fila.
+// - Mesmo aviso repetido (chave evento:pedido:e-mail em purchase_webhook_eventos) não aplica de novo.
+// SKU desconhecido não libera nada (a mesma loja vende os e-books da Livraria).
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,7 +27,7 @@ Deno.serve(async (req) => {
     console.log("Webhook payload:", JSON.stringify(raw).slice(0, 1000));
 
     const compra = lerCompra(raw);
-    console.log(`Evento: ${compra.evento || "(sem evento)"} | ação: ${compra.acao} | e-mail: ${compra.email ?? "?"} | itens: ${compra.itens.length}`);
+    console.log(`Evento: ${compra.evento || "(sem evento)"} | ação: ${compra.acao} | e-mail: ${compra.email ?? "?"} | itens: ${compra.itens.length} | período: ${compra.periodo.meses ?? "?"}m até ${compra.periodo.validoAte ?? "?"}`);
 
     if (compra.acao === "ignorar") return json({ ignored: true, event: compra.evento || null });
     if (!compra.email || !compra.email.includes("@")) return json({ ignored: true, reason: "email_ausente", event: compra.evento || null });
@@ -39,68 +43,130 @@ Deno.serve(async (req) => {
         .select("sku, plan_name, months, unlocks_languages")
         .in("sku", candidatos);
       if (error) { console.error("Erro ao ler sku_plans:", error); return json({ error: "Erro ao ler planos" }, 500); }
-      planos = (data ?? []) as PlanoSku[];
+      planos = planosComPeriodo(compra, (data ?? []) as PlanoSku[]);
     }
 
-    const { data: atualRow, error: atualErr } = await supabase
-      .from("approved_emails")
-      .select("id, plan, expires_at, idiomas_liberados, bloqueado")
-      .eq("email", email)
-      .maybeSingle();
-    if (atualErr) { console.error("Erro ao ler approved_emails:", atualErr); return json({ error: "Erro ao ler acesso" }, 500); }
-    const atual: (EstadoAcesso & { id: string; bloqueado: boolean }) | null = atualRow
-      ? { id: atualRow.id, plan: atualRow.plan ?? null, expires_at: atualRow.expires_at ?? null, idiomas_liberados: !!atualRow.idiomas_liberados, bloqueado: !!atualRow.bloqueado }
-      : null;
-
-    if (compra.acao === "bloquear") {
-      if (!atual) return json({ ignored: true, reason: "email_desconhecido", event: compra.evento });
-      if (planos.length === 0) return json({ ignored: true, reason: "sku_desconhecido", event: compra.evento });
-      // Reembolso só do adicional de idiomas: tira os idiomas e mantém o plano.
-      const soAdicional = planos.every((p) => p.months === 0);
-      const patch = soAdicional ? { idiomas_liberados: false } : { bloqueado: true };
-      const { error } = await supabase.from("approved_emails").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", atual.id);
-      if (error) { console.error("Erro ao bloquear:", error); return json({ error: "Erro ao bloquear" }, 500); }
-      console.log(`Acesso ${soAdicional ? "sem idiomas adicionais" : "bloqueado"}: ${email} (${compra.evento})`);
-      return json({ success: true, action: soAdicional ? "languages_revoked" : "blocked", email });
+    // Aviso repetido: reserva a chave ANTES de aplicar (insert sem sobrescrever). Se outro processamento
+    // do mesmo aviso já reservou, este para aqui — nem dois simultâneos estendem duas vezes. Se este
+    // falhar ou não aplicar nada, a reserva é desfeita para o reenvio poder aplicar.
+    const chave = chaveDoEvento(compra);
+    let reservada = false;
+    if (chave) {
+      const { data: novaLinha, error: resErr } = await supabase
+        .from("purchase_webhook_eventos")
+        .upsert({ chave, email, evento: compra.evento }, { onConflict: "chave", ignoreDuplicates: true })
+        .select("chave");
+      if (resErr) console.error("Erro ao reservar purchase_webhook_eventos (segue sem trava):", resErr);
+      else if (!novaLinha || novaLinha.length === 0) return json({ ignored: true, reason: "evento_repetido", event: compra.evento });
+      else reservada = true;
     }
 
-    // liberar
-    const novo = aplicarPlanos(atual, planos);
-    if (!novo) {
-      console.warn(`SKU desconhecido para ${email}: ${candidatos.join(", ") || "(nenhum)"} — nada liberado. Cadastre em sku_plans.`);
-      return json({ ignored: true, reason: "sku_desconhecido", skus: candidatos, email });
+    const res = await processar(supabase, compra, email, planos, candidatos);
+    if (reservada && !res.aplicado) {
+      const { error } = await supabase.from("purchase_webhook_eventos").delete().eq("chave", chave!);
+      if (error) console.error("Erro ao desfazer a reserva do evento:", error);
     }
-
-    // Só o adicional, sem plano com validade e sem cadastro: cria a linha já vencida (o plano
-    // principal, quando chegar, estende a partir de hoje). Assim o bump sozinho não dá acesso.
-    const expiresAt = novo.expires_at ?? (atual ? null : new Date().toISOString());
-    const registro = {
-      email,
-      plan: novo.plan ?? atual?.plan ?? "adicional_idiomas",
-      sku: novo.sku,
-      expires_at: expiresAt,
-      idiomas_liberados: novo.idiomas_liberados,
-      // Compra nova reabilita quem estava bloqueado por reembolso antigo.
-      bloqueado: false,
-      updated_at: new Date().toISOString(),
-    };
-    const { error } = await supabase.from("approved_emails").upsert(registro, { onConflict: "email" });
-    if (error) { console.error("Erro ao salvar acesso:", error); return json({ error: "Erro ao salvar acesso" }, 500); }
-
-    // Um SKU pode liberar também um produto da Livraria (acesso ao produto, em todos os idiomas).
-    for (const sku of candidatos) {
-      const { data: libraryProduct } = await supabase.from("library_sku_products").select("product_slug").eq("sku", sku).maybeSingle();
-      if (!libraryProduct) continue;
-      const { error: entitlementError } = await supabase
-        .from("library_entitlements")
-        .upsert({ email, product_slug: libraryProduct.product_slug, source_sku: sku }, { onConflict: "email,product_slug" });
-      if (entitlementError) console.error("Error granting library access:", entitlementError);
-    }
-
-    console.log(`Acesso liberado: ${email} | plano: ${registro.plan} | validade: ${registro.expires_at ?? "sem"} | idiomas: ${registro.idiomas_liberados}`);
-    return json({ success: true, email, plan: registro.plan, expires_at: registro.expires_at, idiomas_liberados: registro.idiomas_liberados });
+    return res.resposta;
   } catch (err) {
     console.error("Webhook error:", err);
     return json({ error: "Erro interno" }, 500);
   }
 });
+
+// Sem tipos gerados do banco aqui: cliente "solto", como já era no código inline.
+// deno-lint-ignore no-explicit-any
+type Supa = any;
+type Resultado = { resposta: Response; aplicado: boolean };
+const naoAplicado = (resposta: Response): Resultado => ({ resposta, aplicado: false });
+
+/** Status informativo da assinatura. Em separado e sem derrubar nada: a coluna vem do SQL de 22/12. */
+async function marcarStatus(supabase: Supa, email: string, status: string) {
+  const { error } = await supabase.from("approved_emails").update({ assinatura_status: status }).eq("email", email);
+  if (error) console.error(`Erro ao gravar assinatura_status=${status} (rode o SQL 2026-12-22):`, error);
+}
+
+async function processar(supabase: Supa, compra: CompraLida, email: string, planos: PlanoSku[], candidatos: string[]): Promise<Resultado> {
+  const { data: atualRow, error: atualErr } = await supabase
+    .from("approved_emails")
+    .select("id, plan, expires_at, idiomas_liberados, bloqueado")
+    .eq("email", email)
+    .maybeSingle();
+  if (atualErr) { console.error("Erro ao ler approved_emails:", atualErr); return naoAplicado(json({ error: "Erro ao ler acesso" }, 500)); }
+  const atual: (EstadoAcesso & { id: string; bloqueado: boolean }) | null = atualRow
+    ? { id: atualRow.id, plan: atualRow.plan ?? null, expires_at: atualRow.expires_at ?? null, idiomas_liberados: !!atualRow.idiomas_liberados, bloqueado: !!atualRow.bloqueado }
+    : null;
+
+  if (compra.acao === "manter") {
+    // Cancelada/atrasada: não mexe na validade (vence sozinha no fim do período pago).
+    if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
+    if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
+    const status = compra.evento === "assinatura_cancelada" ? "cancelada" : "atrasada";
+    await marcarStatus(supabase, email, status);
+    console.log(`Assinatura ${status}: ${email} — acesso mantido até ${atual.expires_at ?? "sem validade"}`);
+    return { resposta: json({ success: true, action: "kept_until_expiry", status, email, expires_at: atual.expires_at }), aplicado: true };
+  }
+
+  if (compra.acao === "bloquear") {
+    if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
+    if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
+    // Reembolso só do adicional de idiomas: tira os idiomas e mantém o plano.
+    const soAdicional = planos.every((p) => p.months === 0);
+    const patch = soAdicional ? { idiomas_liberados: false } : { bloqueado: true };
+    const { error } = await supabase.from("approved_emails").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", atual.id);
+    if (error) { console.error("Erro ao bloquear:", error); return naoAplicado(json({ error: "Erro ao bloquear" }, 500)); }
+    if (!soAdicional) await marcarStatus(supabase, email, compra.evento === "chargeback" ? "chargeback" : "reembolsada");
+    console.log(`Acesso ${soAdicional ? "sem idiomas adicionais" : "bloqueado"}: ${email} (${compra.evento})`);
+    return { resposta: json({ success: true, action: soAdicional ? "languages_revoked" : "blocked", email }), aplicado: true };
+  }
+
+  // liberar
+  const novo = aplicarPlanos(atual, planos);
+  if (!novo) {
+    console.warn(`SKU desconhecido para ${email}: ${candidatos.join(", ") || "(nenhum)"} — nada liberado. Cadastre em sku_plans.`);
+    return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", skus: candidatos, email }));
+  }
+  const agoraIso = new Date().toISOString();
+
+  if (!planos.some((p) => p.months > 0)) {
+    // Só o adicional (bump), que a KawaiPay também avisa num webhook próprio, às vezes junto com o do
+    // plano: nunca reescreve validade/plano de quem já existe (senão apagaria a validade recém-paga).
+    // Sem cadastro, cria a linha já vencida (o plano, quando chegar, estende a partir de hoje).
+    const { error: insErr } = await supabase.from("approved_emails").upsert(
+      { email, plan: "adicional_idiomas", sku: novo.sku, expires_at: agoraIso, idiomas_liberados: true, updated_at: agoraIso },
+      { onConflict: "email", ignoreDuplicates: true },
+    );
+    if (insErr) { console.error("Erro ao criar acesso do adicional:", insErr); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
+    const { error: updErr } = await supabase.from("approved_emails").update({ idiomas_liberados: true, updated_at: agoraIso }).eq("email", email);
+    if (updErr) { console.error("Erro ao liberar idiomas:", updErr); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
+    console.log(`Adicional de idiomas liberado: ${email}`);
+    return { resposta: json({ success: true, action: "languages_unlocked", email }), aplicado: true };
+  }
+
+  const registro = {
+    email,
+    plan: novo.plan ?? atual?.plan ?? null,
+    sku: novo.sku,
+    expires_at: novo.expires_at,
+    // Só liga; nunca grava "false" lido antes (um bump processado ao mesmo tempo pode ter ligado).
+    ...(novo.idiomas_liberados ? { idiomas_liberados: true } : {}),
+    // Compra nova reabilita quem estava bloqueado por reembolso antigo.
+    bloqueado: false,
+    updated_at: agoraIso,
+  };
+  const { error } = await supabase.from("approved_emails").upsert(registro, { onConflict: "email" });
+  if (error) { console.error("Erro ao salvar acesso:", error); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
+  if (compra.periodo.assinaturaId) await marcarStatus(supabase, email, "ativa");
+
+  // Um SKU pode liberar também um produto da Livraria (acesso ao produto, em todos os idiomas).
+  for (const sku of candidatos) {
+    const { data: libraryProduct } = await supabase.from("library_sku_products").select("product_slug").eq("sku", sku).maybeSingle();
+    if (!libraryProduct) continue;
+    const { error: entitlementError } = await supabase
+      .from("library_entitlements")
+      .upsert({ email, product_slug: libraryProduct.product_slug, source_sku: sku }, { onConflict: "email,product_slug" });
+    if (entitlementError) console.error("Error granting library access:", entitlementError);
+  }
+
+  console.log(`Acesso liberado: ${email} | plano: ${registro.plan} | validade: ${registro.expires_at} | idiomas: ${novo.idiomas_liberados}`);
+  return { resposta: json({ success: true, email, plan: registro.plan, expires_at: registro.expires_at, idiomas_liberados: novo.idiomas_liberados }), aplicado: true };
+}
