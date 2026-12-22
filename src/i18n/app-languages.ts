@@ -23,6 +23,8 @@ export const APP_LANGUAGES: readonly AppLanguageOption[] = [
 ];
 
 const TODOS: readonly AppLanguage[] = APP_LANGUAGES.map((lang) => lang.code);
+/** Plano internacional: os 6 idiomas de fora; o pt-BR é do plano brasileiro (decisão do dono, 22/12). */
+const INTERNACIONAIS: readonly AppLanguage[] = TODOS.filter((code) => code !== 'pt-BR');
 
 /** Idioma da lista que corresponde ao idioma atual do i18n ("pt" sem região → "pt-PT"; "pt-BR" → "pt-BR"; desconhecido → pt-PT). */
 export function matchAppLanguage(current: string): AppLanguage {
@@ -38,7 +40,7 @@ export function matchAppLanguage(current: string): AppLanguage {
    TRAVA DE IDIOMAS POR PLANO — ponto único (decisão do dono, 13/11/2026; implementada 14/11).
    Um app só: o assinante brasileiro (plano `br_*`) tem só o pt-BR no plano base; os outros
    idiomas são um adicional pago (order bump → approved_emails.idiomas_liberados). Fora do
-   Brasil (plano `intl_*`) todos os idiomas entram. O plano vem da RPC app_access_info no login
+   Brasil (plano `intl_*`) entram os 6 idiomas internacionais, todos MENOS o pt-BR (22/12). O plano vem da RPC app_access_info no login
    (use-auth.tsx) e fica guardado no aparelho para o app abrir sem rede.
    ------------------------------------------------------------------------------------------ */
 
@@ -95,12 +97,14 @@ export function usePlanoAtual(): PlanoAcesso | null {
  * - Sem plano conhecido (null, "manual", lista antiga de e-mails): todos os 7 — comportamento
  *   anterior, para não travar quem já tinha acesso antes dos planos (anotado no PENDENTE).
  * - `br_*` sem adicional: só pt-BR.
- * - Adicional de idiomas ou `intl_*`: todos os 7.
+ * - `intl_*` sem adicional: os 6 internacionais (todos menos pt-BR).
+ * - Adicional de idiomas (idiomas_liberados): todos os 7.
  */
 export function idiomasLiberados(plano: PlanoAcesso | null = planoAtual): readonly AppLanguage[] {
   if (!plano || !plano.plan) return TODOS;
   if (plano.idiomasLiberados) return TODOS;
   if (plano.plan.startsWith('br_')) return ['pt-BR'];
+  if (plano.plan.startsWith('intl_')) return INTERNACIONAIS;
   return TODOS;
 }
 
