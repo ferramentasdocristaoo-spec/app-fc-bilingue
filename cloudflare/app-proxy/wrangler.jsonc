@@ -1,0 +1,14 @@
+{
+  // Proxy do app em app.ferramentadocristao.com (domínio SEM o "s").
+  // Conta Cloudflare: SOMENTE 29de832a5d26819f4cfa3a5e1c57c733 (kawaisolutionsn8n), onde está a zona ferramentadocristao.com.
+  // O app em si continua no Pages app-fc-bilingue (conta FC b5668ee34791cf78503327dd063b7c88); este Worker só repassa.
+  // Publicar: cd cloudflare/app-proxy && npx wrangler deploy (wrangler logado por OAuth na conta n8n).
+  "account_id": "29de832a5d26819f4cfa3a5e1c57c733",
+  "name": "fc-app-proxy",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "app.ferramentadocristao.com", "custom_domain": true }],
+  "vars": { "ORIGEM": "https://app-fc-bilingue.pages.dev" },
+  "observability": { "enabled": true }
+}
