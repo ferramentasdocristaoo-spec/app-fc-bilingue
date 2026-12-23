@@ -8,12 +8,17 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Loader2 } from "lucide-react";
 import { appLogo } from "@/lib/branding";
 import { toast } from "@/hooks/use-toast";
+import { emailEDoDono, lembrarAdmin } from "@/hooks/use-is-admin";
+import { supabase } from "@/integrations/supabase/client";
 
 const LoginPage = () => {
   const { t, i18n } = useTranslation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const usePassword = AUTH_MODE === "password";
+  // Dono (23/12/2026): todo mundo entra só com o e-mail; no e-mail do dono a tela pede também a senha de admin,
+  // que já deixa o painel Admin aberto nesta sessão do app.
+  const [senhaDono, setSenhaDono] = useState(false);
+  const usePassword = AUTH_MODE === "password" || senhaDono;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const { signIn } = useAuth();
@@ -32,8 +37,30 @@ const LoginPage = () => {
       return;
     }
 
+    if (AUTH_MODE !== "password") {
+      const normal = email.trim().toLowerCase();
+      if (!senhaDono && (await emailEDoDono(normal))) {
+        setSenhaDono(true);
+        return;
+      }
+      if (senhaDono) {
+        setLoading(true);
+        const { data, error: erroAdmin } = await supabase.rpc("verify_admin", { _email: normal, _password: password });
+        if (erroAdmin || !data) {
+          setError(t("login.errorInvalidCredentials"));
+          setLoading(false);
+          return;
+        }
+        try {
+          sessionStorage.setItem("fc-admin-email", normal);
+          sessionStorage.setItem("fc-admin-pass", password);
+        } catch { /* modo privado */ }
+        lembrarAdmin(normal);
+      }
+    }
+
     setLoading(true);
-    const { error, pending } = await signIn(email, usePassword ? password : undefined);
+    const { error, pending } = await signIn(email, AUTH_MODE === "password" ? password : undefined);
     if (pending === "checkEmail") toast({ title: t("login.checkEmail") });
     if (error) {
       const msgs: Record<string, string> = {
@@ -75,7 +102,7 @@ const LoginPage = () => {
               autoComplete="email"
               placeholder={t("login.emailPlaceholder")}
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => { setEmail(e.target.value); if (senhaDono) { setSenhaDono(false); setPassword(""); } }}
               className="h-11 bg-transparent"
             />
           </div>
@@ -87,6 +114,7 @@ const LoginPage = () => {
                 id="login-password"
                 type="password"
                 autoComplete="current-password"
+                autoFocus={senhaDono}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="h-11 bg-transparent"
