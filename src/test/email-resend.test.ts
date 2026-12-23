@@ -227,6 +227,15 @@ describe("fila e registro de prova", () => {
     expect(sem.enviados + sem.falhas + sem.adiados).toBe(0);
   });
 
+  it("cota recusada pelo Resend não gasta tentativa nem vira falha", async () => {
+    const sb = bancoFalso();
+    await enfileirar(sb, novo);
+    sb.tabelas.email_envios[0].tentativas = 5;
+    const f = vi.fn(async () => respostaJson(429, { name: "daily_quota_exceeded" }));
+    await processarFila(sb, cfg, { f: f as unknown as typeof fetch });
+    expect(sb.tabelas.email_envios[0]).toMatchObject({ status: "na_fila", tentativas: 5, erro: "limite_diario" });
+  });
+
   it("cota do dia esgotada: adia para amanhã sem chamar o Resend", async () => {
     const sb = bancoFalso();
     const hoje = new Date().toISOString();
@@ -261,6 +270,21 @@ describe("eventos do webhook", () => {
     expect(await situacaoDoEndereco(sb, "C@d.com")).toMatchObject({ spam: true });
     expect(await situacaoDoEndereco(sb, "outra@d.com")).toMatchObject({ spam: false });
     expect(await aplicarEventoResend(sb, { type: "email.delivered", data: { email_id: "re_outro" } }, "msg_4")).toMatchObject({ ok: false, motivo: "desconhecido" });
+  });
+  it("aviso repetido ainda aplica o status (o Resend reenvia depois de um 500)", async () => {
+    const sb = bancoFalso();
+    sb.tabelas.email_envios.push({ id: 9, status: "enviado", resend_id: "re_9", para: "e@f.com" });
+    sb.tabelas.email_eventos.push({ id: 900, envio_id: 9, tipo: "delivered", aviso_id: "msg_9" });
+    const r = await aplicarEventoResend(sb, { type: "email.delivered", created_at: "2026-12-23T10:00:00Z", data: { email_id: "re_9" } }, "msg_9");
+    expect(r).toMatchObject({ ok: true, repetido: true, status: "entregue" });
+    expect(sb.tabelas.email_envios[0].status).toBe("entregue");
+  });
+  it("aviso que chega antes do resend_id ser gravado acha o envio pela tag", async () => {
+    const sb = bancoFalso();
+    sb.tabelas.email_envios.push({ id: 12, status: "enviando", resend_id: null, para: "g@h.com" });
+    const r = await aplicarEventoResend(sb, { type: "email.sent", data: { email_id: "re_12", tags: { tipo: "boas_vindas", envio: "12" } } }, "msg_12");
+    expect(r).toMatchObject({ ok: true, envio: 12 });
+    expect(sb.tabelas.email_envios[0].resend_id).toBe("re_12");
   });
   it("guarda o motivo do bounce", () => {
     expect(detalheDoEvento({ bounce: { type: "Permanent", subType: "General", message: "no such user" } })).toMatchObject({ bounce: { tipo: "Permanent", mensagem: "no such user" } });

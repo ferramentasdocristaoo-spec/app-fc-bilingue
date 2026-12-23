@@ -54,6 +54,12 @@ async function emailDoAdmin(req: Request, sb: SupabaseClient, creds: Creds | und
   return null;
 }
 
+function iguais(a: string, b: string): boolean {
+  let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+
 const chaveValida = (v: unknown) => (typeof v === "string" && /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : null);
 const semTabela = (code?: string) => code === "42P01" || code === "PGRST205";
 
@@ -68,6 +74,15 @@ Deno.serve(async (req) => {
   const cfg = lerConfig((k) => Deno.env.get(k));
 
   try {
+    // Agendador (pg_cron, a cada minuto): só pode "processar" a fila, com o segredo EMAIL_CRON_SECRET.
+    const segredoCron = Deno.env.get("EMAIL_CRON_SECRET") ?? "";
+    const cron = req.headers.get("x-email-cron") ?? "";
+    if (body?.acao === "processar" && segredoCron.length >= 24 && cron.length === segredoCron.length && iguais(cron, segredoCron)) {
+      const r = await processarFila(sb, cfg, { limite: 20 });
+      if (r.ids.length) console.log(`[email-send] agendador: ${r.enviados} enviado(s), ${r.adiados} adiado(s), ${r.falhas} falha(s)`);
+      return json({ ok: true, ...r });
+    }
+
     const admin = await emailDoAdmin(req, sb, body?.creds);
     if (!admin) return json({ ok: false, error: "nao_autorizado" }, 401);
 
@@ -108,15 +123,18 @@ Deno.serve(async (req) => {
       // Até 10 envios dos últimos 7 dias que ainda podem mudar, um por vez (o Resend aceita 10 pedidos/s).
       const { data } = await sb.from("email_envios").select("id, status, resend_id").in("status", AINDA_MUDA)
         .not("resend_id", "is", null).gte("enviado_em", new Date(Date.now() - 7 * 86_400_000).toISOString())
-        .order("evento_em", { ascending: true }).limit(10);
+        .order("id", { ascending: false }).limit(10);
       let atualizados = 0;
       for (const l of data ?? []) {
         const novo = statusDoEvento(await consultarResend(cfg.apiKey, l.resend_id));
         if (!novo) continue;
         const final = avancar(l.status, novo);
+        if (final === l.status) continue;
         const agora = new Date().toISOString();
-        await sb.from("email_envios").update({ evento_em: agora, ...(final !== l.status ? { status: final, atualizado_em: agora } : {}) }).eq("id", l.id);
-        if (final !== l.status) {
+        // Só grava se ninguém (o webhook) mudou o status no meio: nunca regride.
+        const { data: mudou } = await sb.from("email_envios").update({ evento_em: agora, status: final, atualizado_em: agora })
+          .eq("id", l.id).eq("status", l.status).select("id");
+        if (mudou?.length) {
           atualizados++;
           // Sem o webhook, a consulta também deixa registro (a hora é a da consulta, não a do fato).
           await registrarEvento(sb, l.id, `consulta_${final}`, { status_resend: novo }, { origem: "consulta" });

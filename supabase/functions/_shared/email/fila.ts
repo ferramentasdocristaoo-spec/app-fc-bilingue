@@ -208,12 +208,14 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
       resumo.enviados++;
       continue;
     }
-    const tentarDeNovo = r.temporario && l.tentativas < MAX_TENTATIVAS;
+    // Cota recusada pelo próprio Resend não conta como tentativa (só espera o dia/mês virar).
+    const tentarDeNovo = r.temporario && (!!r.limite || l.tentativas < MAX_TENTATIVAS);
     const proxima = r.limite === "dia" ? iniciosUtc(agora).amanha
       : r.limite === "mes" ? new Date(Date.UTC(agora.getUTCFullYear(), agora.getUTCMonth() + 1, 1)).toISOString()
       : new Date(Date.now() + esperaTentativa(l.tentativas)).toISOString();
     await sb.from("email_envios").update({
       status: tentarDeNovo ? "na_fila" : "falhou", erro: r.erro, proxima_tentativa: proxima, atualizado_em: agoraIso,
+      ...(r.limite ? { tentativas: Math.max(0, l.tentativas - 1) } : {}),
     }).eq("id", l.id);
     await registrarEvento(sb, l.id, "falha_envio", { erro: r.erro, http: r.status, tentativa: l.tentativas, nova_tentativa: tentarDeNovo ? proxima : null }, { ocorreuEm: agoraIso });
     if (r.limite && cota) { if (r.limite === "dia") cota.dia = cota.limiteDia; else cota.mes = cota.limiteMes; }

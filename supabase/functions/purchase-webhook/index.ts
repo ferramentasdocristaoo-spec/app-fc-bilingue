@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { aplicarPlanos, autorizarAviso, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
 import { emailDaVenda } from "./email-venda.ts";
 import { lerConfig } from "../_shared/email/fila.ts";
+import { mascararEmail } from "../_shared/email/status.ts";
 
 // Webhook de compra do FC bilíngue (KawaiPay; formatos antigos continuam aceitos).
 // Regras (14/11/2026, período do evento em 22/12/2026):
@@ -43,10 +44,9 @@ Deno.serve(async (req) => {
   try {
     let raw: unknown = null;
     try { raw = await req.json(); } catch { return json({ ignored: true, reason: "payload_invalido" }); }
-    console.log("Webhook payload:", JSON.stringify(raw).slice(0, 1000));
 
     const compra = lerCompra(raw);
-    console.log(`Evento: ${compra.evento || "(sem evento)"} | ação: ${compra.acao} | e-mail: ${compra.email ?? "?"} | itens: ${compra.itens.length} | período: ${compra.periodo.meses ?? "?"}m até ${compra.periodo.validoAte ?? "?"}`);
+    console.log(`Evento: ${compra.evento || "(sem evento)"} | ação: ${compra.acao} | e-mail: ${mascararEmail(compra.email)} | itens: ${compra.itens.length} | período: ${compra.periodo.meses ?? "?"}m até ${compra.periodo.validoAte ?? "?"}`);
 
     if (compra.acao === "ignorar") return json({ ignored: true, event: compra.evento || null });
     if (!compra.email || !compra.email.includes("@")) return json({ ignored: true, reason: "email_ausente", event: compra.evento || null });

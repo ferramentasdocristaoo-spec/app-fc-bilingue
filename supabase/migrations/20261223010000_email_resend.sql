@@ -122,3 +122,24 @@ GRANT EXECUTE ON FUNCTION public.email_pegar_fila(integer, bigint[]) TO service_
 -- Conferir:
 -- SELECT tipo, count(*) FROM public.email_eventos GROUP BY 1;
 -- SELECT status, count(*) FROM public.email_envios GROUP BY 1;
+
+-- Agendador da fila (a cada minuto): manda o que ficou para trás (Resend fora, cota, item preso em
+-- "enviando"). Precisa do secret EMAIL_CRON_SECRET (24+ caracteres) na função email-send e do MESMO
+-- valor no Vault. Rodar DEPOIS de publicar a email-send (troque nada aqui: o valor fica só no Vault):
+--   SELECT vault.create_secret('<mesmo valor do EMAIL_CRON_SECRET>', 'email_cron_secret');
+CREATE EXTENSION IF NOT EXISTS pg_cron;
+CREATE EXTENSION IF NOT EXISTS pg_net;
+DO $$
+BEGIN
+  PERFORM cron.unschedule('fc-email-fila') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'fc-email-fila');
+  PERFORM cron.schedule('fc-email-fila', '* * * * *', $cron$
+    SELECT net.http_post(
+      url := 'https://rwyyggtsjbwnwzsnlkgy.supabase.co/functions/v1/email-send',
+      headers := jsonb_build_object('Content-Type', 'application/json',
+        'x-email-cron', (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'email_cron_secret' LIMIT 1)),
+      body := '{"acao":"processar"}'::jsonb,
+      timeout_milliseconds := 30000)
+    WHERE EXISTS (SELECT 1 FROM public.email_envios WHERE status IN ('na_fila', 'enviando') AND proxima_tentativa <= now())
+      AND EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'email_cron_secret');
+  $cron$);
+END $$;
