@@ -1,5 +1,14 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+## 2026-12-23 · Passo a passo de primeiro acesso (Aoliabe) — RASCUNHO, aguarda o dono
+
+Feito por **Aoliabe** (Criação). Worktree `wt-tour`, ramo `tour-primeiro-acesso` criado de `publicar-2111` 8752c90 (= produção). Commits locais, **sem push, sem deploy, sem SQL**.
+- Tour com 7 passos: as 3 etapas da Início, Oficina, Raio-X, Bíblia, Jornada, Menu (ou Ajustes, no computador) e instalar. O de instalar some se o app já estiver instalado. Abre sozinho uma vez por e-mail, na Início. Para rever: Menu → "Como usar o app" (no computador, em Ajustes). 7 idiomas.
+- O "já viu" fica no aparelho (`fc-tour-v1:<email>`). Não há tabela de perfil no Supabase; gravar no banco precisaria de SQL e do ok do dono.
+- Vídeo tutorial: o lugar já existe. Basta preencher `VIDEO_TUTORIAL_URL` em `src/lib/tour.ts` e aparece no Menu, nos Ajustes e no último passo.
+- Testes: `npm test` 396/396, build ok, Chrome `scripts/teste-tour.mjs` com 50 conferências. Prévia no palco: `fc-tour-app-2026-12-23`.
+- **Depende do dono:** aprovar o visual e os textos, depois merge + push + deploy, e o link do vídeo. Testar num iPhone e num Android de verdade.
+
 ## 2026-12-22 · Entrega das assinaturas (Noé) — NO AR, falta o token do webhook
 
 Feito por **Noé** (Tecnologia). Branch `entrega-assinaturas` = `app-novo` + 4 commits.
