@@ -287,6 +287,8 @@
 .dock-set-btn svg { width: 18px; height: 18px; }
 .dock-set-install button { min-height: 44px; font-size: 1rem; padding: 0 12px; border: 1px solid hsl(var(--rule-soft)); border-radius: 10px; background: hsl(var(--background)); color: hsl(var(--ink)); }
 .dock-set-install button:hover { background: hsl(var(--ink) / 0.07); }
+.dock-set-help > div { display: grid; gap: 6px; justify-items: start; }
+.dock-set-help .dock-set-btn { min-height: 48px; font-size: 1.0625rem; text-decoration: none; }
 .dock-set-account { align-items: start; }
 .dock-set-account > span:first-child { padding-top: 10px; }
 .dock-set-account > div { display: grid; gap: 6px; justify-items: start; }

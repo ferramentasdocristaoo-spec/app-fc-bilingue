@@ -856,5 +856,42 @@
     "error": "Could not turn them on right now. Please try again in a moment.",
     "offTitle": "Notifications are off",
     "offText": "Turn them on to get alerts on this device."
+  },
+  "tour": {
+    "contagem": "Step {{atual}} of {{total}}",
+    "pular": "Skip",
+    "voltar": "Back",
+    "proximo": "Next",
+    "comecar": "Get started",
+    "reabrir": "How to use the app",
+    "ajuda": "Help",
+    "video": "Watch the video tutorial",
+    "dicaReabrir": "To see this guide again, open {{onde}} and tap “{{comoUsar}}”.",
+    "etapas": {
+      "titulo": "Your week in 3 steps",
+      "texto": "Home guides this week's sermon in 3 steps: 1) {{p}}, 2) {{e}} and 3) {{v}}. The step you are on is highlighted."
+    },
+    "oficina": {
+      "texto": "Prepare your sermon here: choose the theme and the verse, and the app builds an outline with introduction, body and conclusion. You can save and edit it."
+    },
+    "raioX": {
+      "texto": "Type a verse, such as John 3:16, and see versions side by side, the key words in the original language and the historical context."
+    },
+    "biblia": {
+      "texto": "Read the Bible in several versions. The version you open is saved on your device and works offline."
+    },
+    "jornada": {
+      "texto": "Go through the Bible book by book, chapter by chapter. The app remembers where you stopped."
+    },
+    "menu": {
+      "textoCelular": "The {{menu}} has every tool and the settings: language, text size, light or dark theme and notifications.",
+      "textoComputador": "In {{ajustes}} you change the language, the text size and the theme. The bell at the top turns on notifications."
+    },
+    "instalar": {
+      "titulo": "Add the app to your home screen",
+      "textoIos": "On iPhone, tap Share (the square with the arrow) and then “Add to Home Screen”. The app opens with one tap, like any other.",
+      "textoAndroid": "Tap the down-arrow icon at the top of the screen. If you don't see it, open the browser menu ⋮ and tap “Install app”. The app opens with one tap, like any other.",
+      "textoComputador": "On your phone, open the app and tap “{{install}}” to add it to the home screen. On a computer, the option is in {{ajustes}}."
+    }
   }
 }

@@ -1,0 +1,123 @@
+/* Passo a passo do primeiro acesso. Regras FC: texto ≥ 17 px, toque ≥ 48 px, contraste 7:1,
+   área segura do iPhone. Fica acima da barra de baixo, do Dock (40/41) e da folha do Menu (50/51). */
+.tour { --tour-escala: 1; position: fixed; inset: 0; z-index: 80; font-family: var(--font-ui); }
+
+.tour-bloqueio { position: fixed; inset: 0; touch-action: none; overscroll-behavior: contain; }
+
+.tour-veu { position: fixed; inset: 0; background: hsl(216 62% 4% / .8); }
+
+/* Recorte: a sombra gigante escurece tudo em volta e deixa a área real à vista, com anel dourado. */
+.tour-recorte {
+  position: fixed;
+  border-radius: 18px;
+  box-shadow: 0 0 0 3px hsl(var(--gold)), 0 0 0 9px hsl(var(--gold) / .28), 0 0 0 200vmax hsl(216 62% 4% / .8);
+  pointer-events: none;
+  transition: top .25s ease, left .25s ease, width .25s ease, height .25s ease;
+}
+
+.tour-cartao {
+  position: fixed;
+  box-sizing: border-box;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px);
+  overflow-y: auto;
+  padding: 18px 20px 20px;
+  border-radius: 20px;
+  background: hsl(var(--card));
+  color: hsl(var(--ink));
+  border: 1px solid hsl(var(--gold) / .55);
+  box-shadow: 0 18px 48px -12px hsl(216 70% 2% / .7);
+  outline: none;
+}
+
+.tour-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -6px -8px 0 0; }
+.tour-contagem { margin: 0; font-size: calc(1.0625rem * var(--tour-escala)); font-weight: 600; color: hsl(var(--ink-2)); letter-spacing: .01em; }
+
+.tour-pular {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: hsl(var(--ink));
+  font: inherit;
+  font-size: calc(1.0625rem * var(--tour-escala));
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.tour-pular:hover { background: hsl(var(--accent)); }
+
+.tour-pontos { list-style: none; display: flex; gap: 6px; margin: 4px 0 12px; padding: 0; }
+.tour-pontos li { height: 6px; flex: 1; border-radius: 3px; background: hsl(var(--rule)); }
+.tour-pontos li.is-feito { background: hsl(var(--gold) / .55); }
+.tour-pontos li.is-atual { background: hsl(var(--gold)); }
+
+.tour-titulo {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: calc(1.625rem * var(--tour-escala));
+  font-weight: 700;
+  line-height: 1.15;
+  color: hsl(var(--ink));
+}
+.tour-texto { margin: 0; font-size: calc(1.125rem * var(--tour-escala)); line-height: 1.55; color: hsl(var(--ink)); }
+.tour-dica { margin: 12px 0 0; font-size: calc(1.0625rem * var(--tour-escala)); line-height: 1.5; color: hsl(var(--ink-2)); }
+
+.tour-video {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 10px;
+  font-size: calc(1.0625rem * var(--tour-escala));
+  font-weight: 600;
+  color: hsl(var(--gold-ink));
+  text-underline-offset: 4px;
+}
+
+/* Botões sempre à vista, mesmo quando o texto é longo (alemão, letra grande, celular deitado) e o cartão rola. */
+.tour-botoes {
+  position: sticky;
+  bottom: -20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 10px;
+  margin: 18px 0 -20px;
+  padding: 0 0 20px;
+  background: hsl(var(--card));
+}
+.tour-botoes.is-primeiro { grid-template-columns: 1fr; }
+
+.tour-voltar, .tour-proximo {
+  min-height: 56px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  font: inherit;
+  font-size: calc(1.125rem * var(--tour-escala));
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.tour-voltar { border: 2px solid hsl(var(--ink-2)); background: transparent; color: hsl(var(--ink)); }
+.tour-voltar:hover { background: hsl(var(--accent)); }
+.tour-proximo { border: 0; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+/* Claro: o dourado do --primary com texto creme dá 6,5:1; o dourado-tinta passa de 7:1. */
+.light .tour-proximo { background: hsl(var(--gold-ink)); }
+.tour-proximo:hover { filter: brightness(1.08); }
+
+.tour-pular:focus-visible, .tour-voltar:focus-visible, .tour-proximo:focus-visible, .tour-video:focus-visible {
+  outline: 3px solid hsl(var(--gold));
+  outline-offset: 3px;
+}
+
+@media (min-width: 768px) {
+  .tour-cartao { padding: 20px 24px 24px; }
+  .tour-botoes { bottom: -24px; margin-bottom: -24px; padding-bottom: 24px; }
+  .tour-titulo { font-size: calc(1.75rem * var(--tour-escala)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-recorte { transition: none; }
+}

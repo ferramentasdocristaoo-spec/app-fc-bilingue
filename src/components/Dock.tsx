@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Home, Mic, LogOut, Library, Map, SlidersHorizontal, Sun, Moon, Shield } from "lucide-react";
+import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Home, Mic, LogOut, Library, Map, SlidersHorizontal, Sun, Moon, Shield, HelpCircle, PlayCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
@@ -10,6 +10,7 @@ import { FONT_SIZE_OPTIONS, useFontSize } from "@/hooks/use-font-size";
 import { setLanguageManually } from "@/i18n";
 import type { AppLanguage } from "@/i18n/geo-language";
 import InstallButton from "@/components/InstallButton";
+import { VIDEO_TUTORIAL_URL, abrirTour } from "@/lib/tour";
 import { useIsAdmin } from "@/hooks/use-is-admin";
 import { APP_LANGUAGES, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
 import { VERSIONS_BY_LANG, normalizeBibleLanguage } from "@/data/bible-versions";
@@ -352,7 +353,7 @@ export function Dock() {
                     </>
                   );
                   return (
-                    <li key={item.id} className={`dock-item${isOpen ? " is-open" : ""}${active ? " is-active" : ""}`}>
+                    <li key={item.id} data-tour={item.id} className={`dock-item${isOpen ? " is-open" : ""}${active ? " is-active" : ""}`}>
                       {item.kind === "settings"
                         ? <button type="button" aria-haspopup="dialog" aria-expanded={isOpen} {...common}>{content}</button>
                         : <Link to={item.path} {...common}>{content}</Link>}
@@ -360,7 +361,7 @@ export function Dock() {
                       {active && <span className="sr-only">{t("dock.current")}</span>}
                       {isOpen && (
                         <DockCard id={cardId} ref={cardRef} item={item} pos={cardPos} onNavigate={close}>
-                          {item.kind === "settings" && <SettingsPanel />}
+                          {item.kind === "settings" && <SettingsPanel onClose={close} />}
                         </DockCard>
                       )}
                     </li>
@@ -422,7 +423,7 @@ const DockCard = forwardRef<HTMLDivElement, DockCardProps>(({ id, item, pos, onN
 DockCard.displayName = "DockCard";
 
 /** Painel do ícone Ajustes: idioma, tamanho do texto, aparência, instalar e conta. */
-function SettingsPanel() {
+function SettingsPanel({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
   const { theme, toggleTheme } = useTheme();
   const { fontSize, setFontSize } = useFontSize();
@@ -475,6 +476,20 @@ function SettingsPanel() {
       <div className="dock-set-row dock-set-install">
         <span>{t("appName")}</span>
         <InstallButton />
+      </div>
+
+      <div className="dock-set-row dock-set-help">
+        <span>{t("tour.ajuda")}</span>
+        <div>
+          <button type="button" className="dock-set-btn" onClick={() => { onClose(); abrirTour(); }}>
+            <HelpCircle aria-hidden="true" />{t("tour.reabrir")}
+          </button>
+          {VIDEO_TUTORIAL_URL && (
+            <a className="dock-set-btn" href={VIDEO_TUTORIAL_URL} target="_blank" rel="noreferrer">
+              <PlayCircle aria-hidden="true" />{t("tour.video")}
+            </a>
+          )}
+        </div>
       </div>
 
       <div className="dock-set-row dock-set-account">

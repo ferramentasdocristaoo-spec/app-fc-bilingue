@@ -856,5 +856,42 @@
     "error": "Impossible de les activer pour l'instant. Réessayez dans un moment.",
     "offTitle": "Notifications désactivées",
     "offText": "Activez-les pour recevoir les alertes sur cet appareil."
+  },
+  "tour": {
+    "contagem": "Étape {{atual}} sur {{total}}",
+    "pular": "Passer",
+    "voltar": "Retour",
+    "proximo": "Suivant",
+    "comecar": "Commencer",
+    "reabrir": "Comment utiliser l'app",
+    "ajuda": "Aide",
+    "video": "Voir le tutoriel vidéo",
+    "dicaReabrir": "Pour revoir ce guide, ouvrez {{onde}} et touchez « {{comoUsar}} ».",
+    "etapas": {
+      "titulo": "Votre semaine en 3 étapes",
+      "texto": "L'Accueil guide le sermon de la semaine en 3 étapes : 1) {{p}}, 2) {{e}} et 3) {{v}}. L'étape où vous en êtes est mise en avant."
+    },
+    "oficina": {
+      "texto": "Préparez ici votre sermon : choisissez le thème et le verset, et l'app construit le plan avec introduction, développement et conclusion. Vous pouvez l'enregistrer et le modifier."
+    },
+    "raioX": {
+      "texto": "Saisissez un verset, comme Jean 3:16, et voyez les versions côte à côte, les mots dans la langue d'origine et le contexte historique."
+    },
+    "biblia": {
+      "texto": "Lisez la Bible en plusieurs versions. La version ouverte est gardée sur l'appareil et fonctionne sans internet."
+    },
+    "jornada": {
+      "texto": "Parcourez la Bible livre par livre, chapitre par chapitre. L'app se souvient de l'endroit où vous vous êtes arrêté."
+    },
+    "menu": {
+      "textoCelular": "Le {{menu}} réunit tous les outils et les réglages : langue, taille du texte, thème clair ou sombre et notifications.",
+      "textoComputador": "Dans {{ajustes}}, vous changez la langue, la taille du texte et le thème. La cloche, en haut, active les notifications."
+    },
+    "instalar": {
+      "titulo": "Mettez l'app sur l'écran d'accueil",
+      "textoIos": "Sur iPhone, touchez Partager (le carré avec la flèche) puis « Sur l'écran d'accueil ». L'app s'ouvre d'un toucher, comme les autres.",
+      "textoAndroid": "Touchez l'icône de flèche vers le bas, en haut de l'écran. Si elle n'apparaît pas, ouvrez le menu ⋮ du navigateur et touchez « Installer l'application ». L'app s'ouvre d'un toucher, comme les autres.",
+      "textoComputador": "Sur le téléphone, ouvrez l'app et touchez « {{install}} » pour la mettre sur l'écran d'accueil. Sur ordinateur, l'option se trouve dans {{ajustes}}."
+    }
   }
 }

@@ -16,6 +16,7 @@ import { useFontSize } from "@/hooks/use-font-size";
 import { appLogo } from "@/lib/branding";
 import { parentPath } from "@/lib/parent-path";
 import { PushBell, PushInvite, usePushBoot } from "@/components/PushCentral";
+import { AppTour } from "@/components/AppTour";
 
 /** Hambúrguer do topo no celular: abre a mesma folha de cartõezinhos (MenuSheet) da aba Menu da barra inferior. */
 const MenuButton = ({ open, onOpen }: { open: boolean; onOpen: () => void }) => {
@@ -87,7 +88,7 @@ const DashboardLayout = () => {
               {/* Celular: ajustes no topo. Desktop: ficam no ícone Ajustes do Dock. */}
               <div className="flex items-center md:hidden">
                 <PushBell />
-                <InstallButton />
+                <span data-tour="instalar" className="contents"><InstallButton /></span>
                 <FontSizeSelector />
                 {/* Celular: só a bandeira atual, redonda; tocar abre a folha com as 6. */}
                 <LanguageFlags variant="sheet" />
@@ -114,6 +115,7 @@ const DashboardLayout = () => {
           </main>
           <BottomNav menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} />
           {!isMobile && <Dock />}
+          <AppTour />
         </div>
       </div>
     </>

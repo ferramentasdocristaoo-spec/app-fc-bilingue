@@ -114,7 +114,7 @@ const Index = () => {
 
   return <div className="trilha">
     <nav className="trilha-stages" aria-label={t("home.stagesLabel")}>
-      <ol>
+      <ol data-tour="etapas">
         {stages.map((s) => {
           const status = statusOf(s.n);
           return <li key={s.key}>
@@ -152,7 +152,7 @@ const Index = () => {
               </h2>
               <p>{s.text}</p>
               <ul className={`trilha-tools${s.tools.length > 3 ? " is-six" : ""}`}>
-                {s.tools.map((tool) => <li key={tool.to}><Link to={tool.to}>{tool.title}</Link></li>)}
+                {s.tools.map((tool) => <li key={tool.to}><Link to={tool.to} data-tour={tool.to === "/raio-x" ? "raio-x" : undefined}>{tool.title}</Link></li>)}
               </ul>
               {status === "now" && <Link to={s.action.to} className="trilha-btn">
                 <span>{s.action.label}</span><span aria-hidden>→</span>

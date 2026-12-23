@@ -293,6 +293,30 @@
   overflow-wrap: anywhere;
 }
 
+/* "Como usar o app" (reabre o passo a passo) e o vídeo tutorial: linha inteira, toque de 52 px, 17 px. */
+.msheet-ajuda {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 1.5px solid hsl(var(--gold));
+  background: hsl(var(--card));
+  color: hsl(var(--ink));
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.msheet-ajuda svg { width: 22px; height: 22px; flex: none; color: hsl(var(--gold-ink)); }
+.msheet-ajuda:hover { background: hsl(var(--accent)); }
+.msheet-ajuda:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+
 @media (prefers-reduced-motion: reduce) {
   .msheet-card { transition: none; }
 }
