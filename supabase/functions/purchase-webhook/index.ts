@@ -1,5 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { aplicarPlanos, autorizarAviso, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
+import { emailDaVenda } from "./email-venda.ts";
+import { lerConfig } from "../_shared/email/fila.ts";
 
 // Webhook de compra do FC bilíngue (KawaiPay; formatos antigos continuam aceitos).
 // Regras (14/11/2026, período do evento em 22/12/2026):
@@ -9,6 +11,8 @@ import { aplicarPlanos, autorizarAviso, chaveDoEvento, lerCompra, planosComPerio
 // - reembolso / chargeback bloqueiam. O resto responde 200 "ignored". Nunca 404: a KawaiPay pausa a fila.
 // - Mesmo aviso repetido (chave evento:pedido:e-mail em purchase_webhook_eventos) não aplica de novo.
 // SKU desconhecido não libera nada (a mesma loja vende os e-books da Livraria).
+// E-mail da venda (23/12/2026): depois de gravar o acesso, põe na fila o e-mail de acesso/renovação/
+// cancelamento (Resend) e tenta mandar em segundo plano. Falha no e-mail nunca muda a resposta nem o acesso.
 // Autenticidade (22/12/2026): com o secret KAWAIPAY_WEBHOOK_TOKEN definido, só aceita aviso com
 // `Authorization: Bearer <token>` (o token cadastrado no webhook da KawaiPay); sem ele, 401.
 
@@ -80,6 +84,13 @@ Deno.serve(async (req) => {
     if (reservada && !res.aplicado) {
       const { error } = await supabase.from("purchase_webhook_eventos").delete().eq("chave", chave!);
       if (error) console.error("Erro ao desfazer a reserva do evento:", error);
+    }
+    if (res.aplicado) {
+      // Segundo plano: a KawaiPay recebe a resposta sem esperar o Resend.
+      const envio = emailDaVenda(supabase, lerConfig((k) => Deno.env.get(k)), compra, raw, planos);
+      // deno-lint-ignore no-explicit-any
+      const rt = (globalThis as any).EdgeRuntime;
+      if (rt?.waitUntil) rt.waitUntil(envio); else await envio;
     }
     return res.resposta;
   } catch (err) {
