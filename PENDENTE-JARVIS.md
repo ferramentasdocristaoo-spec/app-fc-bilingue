@@ -1,5 +1,11 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+
+## 2026-12-23 · E-mail do FC no Admin pelo Resend (Noé) — RASCUNHO, nada publicado
+
+Ramo `email-resend` (worktree `wt-email`), sobre a produção 8752c90. Aba E-mail (só envio, tiques, registro de prova, Reenviar, Escrever com motivo, modelos), entrega automática da venda (purchase-webhook só enfileira; falha não afeta o acesso), webhook `email-eventos` (Svix) e agendador pg_cron. Testes 418/418, build ok. Prévia: palco `fc-email-admin-2026-12-23`. Sessão no Obsidian: `2026-12-23 E-mail Resend`.
+**Para publicar (com o ok do dono), nesta ordem:** (1) SQL `supabase/migrations/20261223010000_email_resend.sql`; (2) secret `RESEND_API_KEY` (cofre `fc/resend/api-key`) e deploy de `email-send`, `email-eventos` (verify_jwt=false) e `purchase-webhook`; (3) domínio no Resend + DNS na Cloudflare (MX/TXT `send`, TXT `resend._domainkey`, TXT `_dmarc`, CNAME `links` sem proxy) e tracking de abertura; (4) webhook no Resend → `/functions/v1/email-eventos`, secret `RESEND_WEBHOOK_SECRET`; (5) `EMAIL_CRON_SECRET` na função + `email_cron_secret` no Vault; (6) merge e deploy do app. Até o domínio ser verificado, os e-mails da venda ficam na fila (o acesso é liberado normalmente).
+
 ## 2026-12-22 · Entrega das assinaturas (Noé) — NO AR, falta o token do webhook
 
 Feito por **Noé** (Tecnologia). Branch `entrega-assinaturas` = `app-novo` + 4 commits.
