@@ -216,7 +216,7 @@ const SUFIXO_MESES: Record<number, string> = { 1: "mensal", 3: "3m", 6: "6m", 12
 /**
  * Junta o que veio do sku_plans com o período do evento, só no item PRINCIPAL (bump/upsell são outros produtos):
  * - intl_*: months passa a ser o do evento (4 planos no mesmo SKU) e o nome vira intl_mensal/_3m/_6m/_12m;
- * - br_*: months do sku_plans (um produto por plano);
+ * - br_*: igual ao intl desde 23/12/2026 (um produto BR com os 4 planos): br_mensal/_3m/_6m/_12m;
  * - SKU e uuid do mesmo produto contam uma vez só;
  * - valido_ate do evento vai junto, como piso.
  * SKU com months = 0 (adicional de idiomas) continua sem validade.
@@ -235,11 +235,11 @@ export function planosComPeriodo(compra: Pick<CompraLida, "itens" | "periodo">, 
     const out: PlanoSku = { ...p };
     if (item.origem === "principal" && p.months > 0) {
       out.principal = true;
-      // Só o intl tem vários planos no mesmo produto. No BR o produto É o plano: vale o sku_plans
-      // (a KawaiPay preenche "monthly" quando a assinatura não tem período gravado).
-      if (meses && meses > 0 && p.plan_name.startsWith("intl_")) {
+      // intl e BR têm os 4 planos no mesmo produto: vale o período do evento.
+      const prefixo = p.plan_name.startsWith("intl_") ? "intl" : p.plan_name.startsWith("br_") ? "br" : null;
+      if (meses && meses > 0 && prefixo) {
         out.months = meses;
-        out.plan_name = `intl_${SUFIXO_MESES[meses] ?? `${meses}m`}`;
+        out.plan_name = `${prefixo}_${SUFIXO_MESES[meses] ?? `${meses}m`}`;
       }
       if (validoAte) out.valido_ate = validoAte;
     }

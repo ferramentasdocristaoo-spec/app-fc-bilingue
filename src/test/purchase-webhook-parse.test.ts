@@ -204,10 +204,12 @@ describe("purchase-webhook · período do plano no evento (22/12)", () => {
     expect(aplicarPlanos(null, p, agora)?.expires_at).toBe("2027-12-22T15:00:00.000Z");
   });
 
-  it("BR: o produto É o plano — evento com 'monthly' (padrão da KawaiPay) não encurta o 12M", () => {
-    const anual = { sku: "KS10597", plan_name: "br_12m", months: 12, unlocks_languages: false };
-    const compra = lerCompra(kawaipay("compra_aprovada", {}, { product_sku: "KS10597", billing_interval: "monthly" }));
-    expect(aplicarPlanos(null, planosComPeriodo(compra, [anual]), agora)).toMatchObject({ plan: "br_12m", expires_at: "2027-12-22T15:00:00.000Z" });
+  it("BR (23/12): um produto só com os 4 planos — o período do evento decide (yearly → br_12m)", () => {
+    const br = { sku: "KS10594", plan_name: "br_mensal", months: 1, unlocks_languages: false };
+    const anual = lerCompra(kawaipay("compra_aprovada", {}, { product_sku: "KS10594", billing_interval: "yearly" }));
+    expect(aplicarPlanos(null, planosComPeriodo(anual, [br]), agora)).toMatchObject({ plan: "br_12m", expires_at: "2027-12-22T15:00:00.000Z" });
+    const tri = lerCompra(kawaipay("compra_aprovada", {}, { product_sku: "KS10594", billing_interval: "quarterly" }));
+    expect(aplicarPlanos(null, planosComPeriodo(tri, [br]), agora)?.plan).toBe("br_3m");
   });
 
   it("plano gravado é o do produto principal, mesmo com upsell de outro plano", () => {
