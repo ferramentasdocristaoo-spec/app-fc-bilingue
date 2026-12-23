@@ -13,10 +13,10 @@ const Cross = () => (
   </svg>
 );
 
-type Tab = { to: string; label: string; icon: LucideIcon; end?: boolean };
+type Tab = { to: string; label: string; icon: LucideIcon; end?: boolean; tour?: string };
 
-const TabLink = ({ to, label, icon: Icon, end }: Tab) => (
-  <NavLink to={to} end={end} className={({ isActive }) => `bnav-tab${isActive ? " is-active" : ""}`}>
+const TabLink = ({ to, label, icon: Icon, end, tour }: Tab) => (
+  <NavLink to={to} end={end} data-tour={tour} className={({ isActive }) => `bnav-tab${isActive ? " is-active" : ""}`}>
     {({ isActive }) => (
       <>
         <span className="bnav-pill" aria-hidden="true">
@@ -55,17 +55,18 @@ export function BottomNav({ menuOpen: menuOpenProp, onMenuOpenChange }: BottomNa
     <nav className="bnav" aria-label={t("dashboard.menu")}>
       <div className="bnav-bar">
         <TabLink to="/" end label={t("sidebar.home")} icon={Home} />
-        <TabLink to="/biblia" label={t("sidebar.biblia.title")} icon={BookOpen} />
+        <TabLink to="/biblia" label={t("sidebar.biblia.title")} icon={BookOpen} tour="biblia" />
 
-        <NavLink to="/oficina" className={`bnav-tab bnav-center${oficinaActive ? " is-active" : ""}`}>
+        <NavLink to="/oficina" data-tour="oficina" className={`bnav-tab bnav-center${oficinaActive ? " is-active" : ""}`}>
           <span className="bnav-fab" aria-hidden="true"><Cross /></span>
           <span className="bnav-label">{t("sidebar.oficina.title")}</span>
         </NavLink>
 
-        <TabLink to="/jornada" label={t("journey.title")} icon={Map} />
+        <TabLink to="/jornada" label={t("journey.title")} icon={Map} tour="jornada" />
 
         <button
           type="button"
+          data-tour="menu"
           className={`bnav-tab${menuOpen ? " is-active" : ""}`}
           onClick={() => setMenuOpen(!menuOpen)}
           aria-expanded={menuOpen}

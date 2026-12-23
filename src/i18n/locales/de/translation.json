@@ -856,5 +856,42 @@
     "error": "Das Einschalten hat gerade nicht geklappt. Bitte gleich noch einmal versuchen.",
     "offTitle": "Benachrichtigungen sind aus",
     "offText": "Schalte sie ein, um Hinweise auf diesem Gerät zu erhalten."
+  },
+  "tour": {
+    "contagem": "Schritt {{atual}} von {{total}}",
+    "pular": "Überspringen",
+    "voltar": "Zurück",
+    "proximo": "Weiter",
+    "comecar": "Los geht's",
+    "reabrir": "So nutzen Sie die App",
+    "ajuda": "Hilfe",
+    "video": "Video-Anleitung ansehen",
+    "dicaReabrir": "Um diese Anleitung erneut zu sehen, öffnen Sie {{onde}} und tippen Sie auf „{{comoUsar}}“.",
+    "etapas": {
+      "titulo": "Ihre Woche in 3 Etappen",
+      "texto": "Die Startseite führt in 3 Etappen durch die Predigt der Woche: 1) {{p}}, 2) {{e}} und 3) {{v}}. Die Etappe, in der Sie gerade sind, ist hervorgehoben."
+    },
+    "oficina": {
+      "texto": "Hier bereiten Sie die Predigt vor: Thema und Vers wählen, und die App erstellt die Gliederung mit Einleitung, Hauptteil und Schluss. Sie können sie speichern und bearbeiten."
+    },
+    "raioX": {
+      "texto": "Geben Sie einen Vers ein, etwa Johannes 3:16, und sehen Sie Übersetzungen nebeneinander, die Wörter im Urtext und den historischen Hintergrund."
+    },
+    "biblia": {
+      "texto": "Lesen Sie die Bibel in mehreren Übersetzungen. Die geöffnete Übersetzung wird auf dem Gerät gespeichert und funktioniert ohne Internet."
+    },
+    "jornada": {
+      "texto": "Gehen Sie Buch für Buch, Kapitel für Kapitel durch die Bibel. Die App merkt sich, wo Sie aufgehört haben."
+    },
+    "menu": {
+      "textoCelular": "Im {{menu}} finden Sie alle Werkzeuge und Einstellungen: Sprache, Schriftgröße, helles oder dunkles Design und Benachrichtigungen.",
+      "textoComputador": "Unter {{ajustes}} ändern Sie Sprache, Schriftgröße und Design. Die Glocke oben schaltet Benachrichtigungen ein."
+    },
+    "instalar": {
+      "titulo": "App auf den Startbildschirm",
+      "textoIos": "Tippen Sie auf dem iPhone auf Teilen (das Quadrat mit dem Pfeil) und dann auf „Zum Home-Bildschirm“. Die App öffnet sich mit einem Tippen, wie jede andere.",
+      "textoAndroid": "Tippen Sie oben auf das Symbol mit dem Pfeil nach unten. Wenn es fehlt, öffnen Sie das Browsermenü ⋮ und tippen Sie auf „App installieren“. Die App öffnet sich mit einem Tippen, wie jede andere.",
+      "textoComputador": "Öffnen Sie die App auf dem Handy und tippen Sie auf „{{install}}“, um sie auf den Startbildschirm zu legen. Am Computer finden Sie die Option unter {{ajustes}}."
+    }
   }
 }

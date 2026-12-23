@@ -856,5 +856,42 @@
     "error": "Non è stato possibile attivarle ora. Riprova tra poco.",
     "offTitle": "Notifiche disattivate",
     "offText": "Attivale per ricevere gli avvisi su questo dispositivo."
+  },
+  "tour": {
+    "contagem": "Passo {{atual}} di {{total}}",
+    "pular": "Salta",
+    "voltar": "Indietro",
+    "proximo": "Avanti",
+    "comecar": "Inizia",
+    "reabrir": "Come usare l'app",
+    "ajuda": "Aiuto",
+    "video": "Guarda il video tutorial",
+    "dicaReabrir": "Per rivedere questa guida, apri {{onde}} e tocca “{{comoUsar}}”.",
+    "etapas": {
+      "titulo": "La tua settimana in 3 tappe",
+      "texto": "La Home guida il sermone della settimana in 3 tappe: 1) {{p}}, 2) {{e}} e 3) {{v}}. La tappa in cui ti trovi è evidenziata."
+    },
+    "oficina": {
+      "texto": "Prepara qui il sermone: scegli il tema e il versetto, e l'app crea lo schema con introduzione, sviluppo e conclusione. Puoi salvarlo e modificarlo."
+    },
+    "raioX": {
+      "texto": "Scrivi un versetto, come Giovanni 3:16, e vedi le versioni a confronto, le parole nella lingua originale e il contesto storico."
+    },
+    "biblia": {
+      "texto": "Leggi la Bibbia in diverse versioni. La versione che apri resta salvata sul dispositivo e funziona senza internet."
+    },
+    "jornada": {
+      "texto": "Percorri la Bibbia libro per libro, capitolo per capitolo. L'app ricorda dove ti sei fermato."
+    },
+    "menu": {
+      "textoCelular": "Nel {{menu}} ci sono tutti gli strumenti e le impostazioni: lingua, dimensione del testo, tema chiaro o scuro e notifiche.",
+      "textoComputador": "In {{ajustes}} cambi la lingua, la dimensione del testo e il tema. La campanella, in alto, attiva le notifiche."
+    },
+    "instalar": {
+      "titulo": "Metti l'app nella schermata Home",
+      "textoIos": "Su iPhone, tocca Condividi (il quadrato con la freccia) e poi “Aggiungi alla schermata Home”. L'app si apre con un tocco, come le altre.",
+      "textoAndroid": "Tocca l'icona con la freccia in giù, in alto. Se non la vedi, apri il menu ⋮ del browser e tocca “Installa app”. L'app si apre con un tocco, come le altre.",
+      "textoComputador": "Sul telefono, apri l'app e tocca “{{install}}” per metterla nella schermata Home. Sul computer, l'opzione è in {{ajustes}}."
+    }
   }
 }

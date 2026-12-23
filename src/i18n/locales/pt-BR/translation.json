@@ -856,5 +856,42 @@
     "error": "Não deu para ativar agora. Tente de novo em instantes.",
     "offTitle": "Notificações desligadas",
     "offText": "Ative para receber os avisos neste aparelho."
+  },
+  "tour": {
+    "contagem": "Passo {{atual}} de {{total}}",
+    "pular": "Pular",
+    "voltar": "Voltar",
+    "proximo": "Próximo",
+    "comecar": "Começar",
+    "reabrir": "Como usar o app",
+    "ajuda": "Ajuda",
+    "video": "Ver vídeo tutorial",
+    "dicaReabrir": "Para ver este passo a passo de novo, abra {{onde}} e toque em “{{comoUsar}}”.",
+    "etapas": {
+      "titulo": "Sua semana em 3 etapas",
+      "texto": "A tela Início guia o sermão da semana em 3 etapas: 1) {{p}}, 2) {{e}} e 3) {{v}}. A etapa em que você está fica em destaque."
+    },
+    "oficina": {
+      "texto": "Prepare o sermão aqui: escolha o tema e o versículo, e o app monta o esboço com introdução, desenvolvimento e conclusão. Você pode salvar e editar."
+    },
+    "raioX": {
+      "texto": "Digite um versículo, como João 3:16, e veja as versões lado a lado, as palavras no original e o contexto histórico."
+    },
+    "biblia": {
+      "texto": "Leia a Bíblia em várias versões. A versão que você abre fica guardada no aparelho e funciona sem internet."
+    },
+    "jornada": {
+      "texto": "Percorra a Bíblia livro a livro, capítulo por capítulo. O app lembra onde você parou."
+    },
+    "menu": {
+      "textoCelular": "No {{menu}} estão todas as ferramentas e os ajustes: idioma, tamanho da letra, tema claro ou escuro e notificações.",
+      "textoComputador": "Em {{ajustes}} você troca o idioma, o tamanho da letra e o tema. O sino, no alto, liga as notificações."
+    },
+    "instalar": {
+      "titulo": "Coloque o app na tela inicial",
+      "textoIos": "No iPhone, toque em Compartilhar (o quadrado com a seta) e depois em “Adicionar à Tela de Início”. O app abre com um toque, como os outros.",
+      "textoAndroid": "Toque no ícone de seta para baixo, no alto da tela. Se ele não aparecer, abra o menu ⋮ do navegador e toque em “Instalar aplicativo”. O app abre com um toque, como os outros.",
+      "textoComputador": "No celular, abra o app e toque em “{{install}}” para deixá-lo na tela inicial. No computador, a opção fica em {{ajustes}}."
+    }
   }
 }

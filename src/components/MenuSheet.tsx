@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Drawer as DrawerPrimitive } from "vaul";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Mic, Library, Map, LogOut, Sun, Moon, X, Shield } from "lucide-react";
+import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Mic, Library, Map, LogOut, Sun, Moon, X, Shield, HelpCircle, PlayCircle } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -12,6 +12,7 @@ import { APP_LANGUAGES, matchAppLanguage } from "@/i18n/app-languages";
 import { LanguageFlags } from "@/components/LanguageFlags";
 import FontSizeSelector from "@/components/FontSizeSelector";
 import InstallButton from "@/components/InstallButton";
+import { VIDEO_TUTORIAL_URL, abrirTour } from "@/lib/tour";
 import "./MenuSheet.css";
 
 /* Menu do celular em cartõezinhos (pedido do dono, 13/11/2026, mockup "direção A"):
@@ -222,6 +223,21 @@ export function MenuSheet({ open, onOpenChange }: MenuSheetProps) {
                   <InstallButton />
                 </div>
               </div>
+              {/* Reabre o passo a passo do primeiro acesso (e, quando existir, o vídeo tutorial). */}
+              <button
+                type="button"
+                className="msheet-ajuda"
+                onClick={() => { onOpenChange(false); window.setTimeout(abrirTour, 320); }}
+              >
+                <HelpCircle aria-hidden="true" />
+                <span>{t("tour.reabrir")}</span>
+              </button>
+              {VIDEO_TUTORIAL_URL && (
+                <a className="msheet-ajuda" href={VIDEO_TUTORIAL_URL} target="_blank" rel="noreferrer">
+                  <PlayCircle aria-hidden="true" />
+                  <span>{t("tour.video")}</span>
+                </a>
+              )}
               {email && <p className="msheet-email">{email}</p>}
             </section>
           </div>

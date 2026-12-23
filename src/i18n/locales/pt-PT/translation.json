@@ -856,5 +856,42 @@
     "error": "Não foi possível ativar agora. Tente de novo dentro de instantes.",
     "offTitle": "Notificações desligadas",
     "offText": "Ative para receber os avisos neste aparelho."
+  },
+  "tour": {
+    "contagem": "Passo {{atual}} de {{total}}",
+    "pular": "Saltar",
+    "voltar": "Voltar",
+    "proximo": "Seguinte",
+    "comecar": "Começar",
+    "reabrir": "Como usar a app",
+    "ajuda": "Ajuda",
+    "video": "Ver vídeo tutorial",
+    "dicaReabrir": "Para rever este passo a passo, abra {{onde}} e toque em “{{comoUsar}}”.",
+    "etapas": {
+      "titulo": "A sua semana em 3 etapas",
+      "texto": "O Início guia o sermão da semana em 3 etapas: 1) {{p}}, 2) {{e}} e 3) {{v}}. A etapa em que está fica em destaque."
+    },
+    "oficina": {
+      "texto": "Prepare aqui o sermão: escolha o tema e o versículo, e a app monta o esboço com introdução, desenvolvimento e conclusão. Pode guardar e editar."
+    },
+    "raioX": {
+      "texto": "Escreva um versículo, como João 3:16, e veja as versões lado a lado, as palavras no original e o contexto histórico."
+    },
+    "biblia": {
+      "texto": "Leia a Bíblia em várias versões. A versão que abrir fica guardada no aparelho e funciona sem internet."
+    },
+    "jornada": {
+      "texto": "Percorra a Bíblia livro a livro, capítulo a capítulo. A app lembra-se de onde parou."
+    },
+    "menu": {
+      "textoCelular": "No {{menu}} estão todas as ferramentas e os ajustes: idioma, tamanho da letra, tema claro ou escuro e notificações.",
+      "textoComputador": "Em {{ajustes}} muda o idioma, o tamanho da letra e o tema. O sino, no topo, ativa as notificações."
+    },
+    "instalar": {
+      "titulo": "Ponha a app no ecrã principal",
+      "textoIos": "No iPhone, toque em Partilhar (o quadrado com a seta) e depois em “Adicionar ao ecrã principal”. A app abre com um toque, como as outras.",
+      "textoAndroid": "Toque no ícone da seta para baixo, no topo do ecrã. Se não aparecer, abra o menu ⋮ do navegador e toque em “Instalar aplicação”. A app abre com um toque, como as outras.",
+      "textoComputador": "No telemóvel, abra a app e toque em “{{install}}” para a pôr no ecrã principal. No computador, a opção está em {{ajustes}}."
+    }
   }
 }

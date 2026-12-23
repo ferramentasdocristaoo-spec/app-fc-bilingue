@@ -856,5 +856,42 @@
     "error": "No se pudieron activar ahora. Inténtalo de nuevo en un momento.",
     "offTitle": "Notificaciones desactivadas",
     "offText": "Actívalas para recibir avisos en este dispositivo."
+  },
+  "tour": {
+    "contagem": "Paso {{atual}} de {{total}}",
+    "pular": "Saltar",
+    "voltar": "Atrás",
+    "proximo": "Siguiente",
+    "comecar": "Empezar",
+    "reabrir": "Cómo usar la app",
+    "ajuda": "Ayuda",
+    "video": "Ver video tutorial",
+    "dicaReabrir": "Para ver esta guía de nuevo, abre {{onde}} y toca “{{comoUsar}}”.",
+    "etapas": {
+      "titulo": "Tu semana en 3 etapas",
+      "texto": "El Inicio guía el sermón de la semana en 3 etapas: 1) {{p}}, 2) {{e}} y 3) {{v}}. La etapa en la que estás queda destacada."
+    },
+    "oficina": {
+      "texto": "Prepara aquí el sermón: elige el tema y el versículo, y la app arma el bosquejo con introducción, desarrollo y conclusión. Puedes guardarlo y editarlo."
+    },
+    "raioX": {
+      "texto": "Escribe un versículo, como Juan 3:16, y mira las versiones lado a lado, las palabras en el original y el contexto histórico."
+    },
+    "biblia": {
+      "texto": "Lee la Biblia en varias versiones. La versión que abres queda guardada en el dispositivo y funciona sin internet."
+    },
+    "jornada": {
+      "texto": "Recorre la Biblia libro a libro, capítulo a capítulo. La app recuerda dónde te quedaste."
+    },
+    "menu": {
+      "textoCelular": "En el {{menu}} están todas las herramientas y los ajustes: idioma, tamaño de letra, tema claro u oscuro y notificaciones.",
+      "textoComputador": "En {{ajustes}} cambias el idioma, el tamaño de letra y el tema. La campana, arriba, activa las notificaciones."
+    },
+    "instalar": {
+      "titulo": "Pon la app en la pantalla de inicio",
+      "textoIos": "En el iPhone, toca Compartir (el cuadrado con la flecha) y luego “Agregar a inicio”. La app se abre con un toque, como las demás.",
+      "textoAndroid": "Toca el ícono de la flecha hacia abajo, arriba en la pantalla. Si no aparece, abre el menú ⋮ del navegador y toca “Instalar aplicación”. La app se abre con un toque, como las demás.",
+      "textoComputador": "En el celular, abre la app y toca “{{install}}” para dejarla en la pantalla de inicio. En la computadora, la opción está en {{ajustes}}."
+    }
   }
 }

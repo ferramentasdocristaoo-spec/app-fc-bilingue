@@ -6,6 +6,15 @@
 Ramo `email-resend` (worktree `wt-email`), sobre a produção 8752c90. Aba E-mail (só envio, tiques, registro de prova, Reenviar, Escrever com motivo, modelos), entrega automática da venda (purchase-webhook só enfileira; falha não afeta o acesso), webhook `email-eventos` (Svix) e agendador pg_cron. Testes 418/418, build ok. Prévia: palco `fc-email-admin-2026-12-23`. Sessão no Obsidian: `2026-12-23 E-mail Resend`.
 **Para publicar (com o ok do dono), nesta ordem:** (1) SQL `supabase/migrations/20261223010000_email_resend.sql`; (2) secret `RESEND_API_KEY` (cofre `fc/resend/api-key`) e deploy de `email-send`, `email-eventos` (verify_jwt=false) e `purchase-webhook`; (3) domínio no Resend + DNS na Cloudflare (MX/TXT `send`, TXT `resend._domainkey`, TXT `_dmarc`, CNAME `links` sem proxy) e tracking de abertura; (4) webhook no Resend → `/functions/v1/email-eventos`, secret `RESEND_WEBHOOK_SECRET`; (5) `EMAIL_CRON_SECRET` na função + `email_cron_secret` no Vault; (6) merge e deploy do app. Até o domínio ser verificado, os e-mails da venda ficam na fila (o acesso é liberado normalmente).
 
+## 2026-12-23 · Passo a passo de primeiro acesso (Aoliabe) — RASCUNHO, aguarda o dono
+
+Feito por **Aoliabe** (Criação). Worktree `wt-tour`, ramo `tour-primeiro-acesso` criado de `publicar-2111` 8752c90 (= produção). Commits locais, **sem push, sem deploy, sem SQL**.
+- Tour com 7 passos: as 3 etapas da Início, Oficina, Raio-X, Bíblia, Jornada, Menu (ou Ajustes, no computador) e instalar. O de instalar some se o app já estiver instalado. Abre sozinho uma vez por e-mail, na Início. Para rever: Menu → "Como usar o app" (no computador, em Ajustes). 7 idiomas.
+- O "já viu" fica no aparelho (`fc-tour-v1:<email>`). Não há tabela de perfil no Supabase; gravar no banco precisaria de SQL e do ok do dono.
+- Vídeo tutorial: o lugar já existe. Basta preencher `VIDEO_TUTORIAL_URL` em `src/lib/tour.ts` e aparece no Menu, nos Ajustes e no último passo.
+- Testes: `npm test` 396/396, build ok, Chrome `scripts/teste-tour.mjs` com 50 conferências. Prévia no palco: `fc-tour-app-2026-12-23`.
+- **Depende do dono:** aprovar o visual e os textos, depois merge + push + deploy, e o link do vídeo. Testar num iPhone e num Android de verdade.
+
 ## 2026-12-22 · Entrega das assinaturas (Noé) — NO AR, falta o token do webhook
 
 Feito por **Noé** (Tecnologia). Branch `entrega-assinaturas` = `app-novo` + 4 commits.
