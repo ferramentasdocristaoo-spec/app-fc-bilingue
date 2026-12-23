@@ -64,7 +64,10 @@ const AdminPage = () => {
   // Admin pela sessão do app (e-mail confirmado em admin_users): entra direto, sem senha.
   const [sessaoEmail, setSessaoEmail] = useState<string | null>(null);
   const [conferindoSessao, setConferindoSessao] = useState(true);
-  const [adminEmail, setAdminEmail] = useState("");
+  // Já vem com o e-mail que está logado no app (o dono só digita a senha).
+  const [adminEmail, setAdminEmail] = useState(() => {
+    try { return localStorage.getItem("fc-sermon-auth-email") ?? ""; } catch { return ""; }
+  });
   const [adminPass, setAdminPass] = useState("");
   const [loading, setLoading] = useState(false);
   const [loginError, setLoginError] = useState("");

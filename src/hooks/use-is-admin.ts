@@ -17,6 +17,20 @@ export function lembrarAdmin(email: string | null) {
   } catch { /* modo privado */ }
 }
 
+// Dono (pedido de 23/12/2026): o botão Admin aparece sozinho quando o app está com o e-mail dele.
+// Só o SHA-256 do e-mail fica no código; o painel continua pedindo a senha de admin para mostrar qualquer dado.
+const ADMIN_EMAIL_SHA256 = ["7c12b33a469f638903ca02731f31bd3a54af4abf61c4beb2d590d2d097cda22b"];
+
+export async function emailEDoDono(email: string | null): Promise<boolean> {
+  if (!email || !globalThis.crypto?.subtle) return false;
+  try {
+    const dados = new TextEncoder().encode(email.trim().toLowerCase());
+    const hash = await crypto.subtle.digest("SHA-256", dados);
+    const hex = Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    return ADMIN_EMAIL_SHA256.includes(hex);
+  } catch { return false; }
+}
+
 function adminLembrado(): string | null {
   try { return localStorage.getItem(ADMIN_LEMBRADO_KEY); } catch { return null; }
 }
@@ -37,6 +51,7 @@ export function useIsAdmin(email: string | null): boolean {
     if (!email) { setAdmin(false); return; }
     const lembrado = adminLembrado();
     setAdmin(!!lembrado && lembrado === email.toLowerCase());
+    void emailEDoDono(email).then((dono) => { if (ativo && dono) setAdmin(true); });
     emailAdminDaSessao()
       .then((e) => { if (ativo && e) setAdmin(true); })
       .catch(() => { /* sem rede: fica como está */ });
