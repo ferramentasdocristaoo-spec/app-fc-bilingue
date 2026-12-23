@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import {
-  Loader2, LogIn, LogOut, KeyRound, Home, Users, Brain, ScrollText, BarChart3, Library, Map, BellRing, ArrowLeft, LayoutGrid, Sun, Moon, X,
+  Loader2, LogIn, LogOut, KeyRound, Home, Users, Brain, ScrollText, BarChart3, Library, Map, BellRing, ArrowLeft, LayoutGrid, Sun, Moon, X, Mail,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import logo from "@/assets/logo-pt.png";
@@ -21,6 +21,7 @@ import AnalyticsSection from "@/components/admin/AnalyticsSection";
 import LibrarySection from "@/components/admin/LibrarySection";
 import JourneyEditorialSection from "@/components/admin/JourneyEditorialSection";
 import NotificationsSection from "@/components/admin/NotificationsSection";
+import EmailSection from "@/components/admin/EmailSection";
 import { SectionHead } from "@/components/admin/admin-ui";
 import { emailAdminDaSessao, lembrarAdmin } from "@/hooks/use-is-admin";
 import "@/components/admin/AdminShell.css";
@@ -28,7 +29,7 @@ import "@/components/admin/AdminShell.css";
 const SS_EMAIL = "fc-admin-email";
 const SS_PASS = "fc-admin-pass";
 
-export type Tab = "dashboard" | "analytics" | "users" | "sermons" | "cache" | "livraria" | "jornada" | "notificacoes";
+export type Tab = "dashboard" | "analytics" | "users" | "sermons" | "cache" | "livraria" | "jornada" | "notificacoes" | "email";
 
 type NavItem = { id: Tab; label: string; curto: string; icon: LucideIcon; grupo: string; titulo: string; lede: string };
 
@@ -40,6 +41,7 @@ const NAV: NavItem[] = [
   { id: "analytics", label: "Análises", curto: "Análises", icon: BarChart3, grupo: "Painel", titulo: "Análises", lede: "Como o app está sendo usado: dias, horários, novos acessos e economia da IA." },
   { id: "users", label: "Assinantes", curto: "Pessoas", icon: Users, grupo: "Pessoas", titulo: "Assinantes", lede: "Quem tem acesso ao app: buscar, liberar, bloquear e corrigir e-mail." },
   { id: "notificacoes", label: "Notificações", curto: "Avisos", icon: BellRing, grupo: "Pessoas", titulo: "Notificações", lede: "Escreva em português; o painel traduz para cada idioma e mostra a prévia antes de enviar." },
+  { id: "email", label: "E-mail", curto: "E-mail", icon: Mail, grupo: "Pessoas", titulo: "E-mail", lede: "E-mails do FC pelo Resend: entrega das vendas, histórico com status e mensagens de atendimento." },
   { id: "jornada", label: "Jornada", curto: "Jornada", icon: Map, grupo: "Conteúdo", titulo: "Jornada pela Bíblia", lede: "Gerar, revisar e publicar os capítulos da Jornada." },
   { id: "livraria", label: "Livraria", curto: "Livraria", icon: Library, grupo: "Conteúdo", titulo: "Livraria", lede: "Coleções liberadas por compra (SKU) e acessos dados à mão." },
   { id: "sermons", label: "Esboços", curto: "Esboços", icon: ScrollText, grupo: "Conteúdo", titulo: "Esboços", lede: "" },
@@ -276,6 +278,7 @@ const AdminPage = () => {
       case "livraria": return <LibrarySection creds={creds} onUnauthorized={handleUnauthorized} />;
       case "jornada": return <JourneyEditorialSection credentials={creds} />;
       case "notificacoes": return <NotificationsSection creds={creds} onUnauthorized={handleUnauthorized} />;
+      case "email": return <EmailSection creds={creds} onUnauthorized={handleUnauthorized} />;
       case "sermons": return <SermonsSection />;
       case "cache": return <CacheSection creds={creds} />;
     }

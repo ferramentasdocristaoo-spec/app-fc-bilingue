@@ -29,6 +29,18 @@ export function chaveDoEmail(modelo: ModeloAuto, compra: Pick<CompraLida, "event
   return `venda:${modelo}:${base}`;
 }
 
+const NOME_EVENTO: Record<string, string> = {
+  compra_aprovada: "Compra aprovada", assinatura_renovada: "Renovação da assinatura", assinatura_cancelada: "Assinatura cancelada",
+};
+
+/** Motivo gravado no registro de prova: qual aviso da KawaiPay gerou o e-mail e de qual pedido. */
+export function motivoDaVenda(compra: Pick<CompraLida, "evento" | "periodo">, plano: string | null): { motivo: string; referencia: string | null } {
+  const p = compra.periodo;
+  const referencia = p.pedidoId ? `pedido ${p.pedidoId}` : p.assinaturaId ? `assinatura ${p.assinaturaId}${p.renovacaoNumero !== null ? ` (renovação ${p.renovacaoNumero})` : ""}` : null;
+  const nome = NOME_EVENTO[compra.evento] ?? (compra.evento || "Compra aprovada");
+  return { motivo: `${nome} na KawaiPay${referencia ? ` — ${referencia}` : ""}${plano ? ` · plano ${plano}` : ""}`, referencia };
+}
+
 export async function emailDaVenda(sb: Supa, cfg: ConfigEmail, compra: CompraLida, raw: unknown, planos: PlanoSku[]): Promise<void> {
   try {
     const modelo = modeloDaVenda(compra, planos);
@@ -38,7 +50,7 @@ export async function emailDaVenda(sb: Supa, cfg: ConfigEmail, compra: CompraLid
     const conteudo = await conteudoDoModelo(sb, modelo, idioma);
     const r = await enfileirar(sb, {
       tipo: modelo, origem: "venda", idioma, para: compra.email, nome: nomeDoAviso(raw), conteudo,
-      chave: chaveDoEmail(modelo, compra), criadoPor: "venda",
+      chave: chaveDoEmail(modelo, compra), criadoPor: "venda", ...motivoDaVenda(compra, planoDaVenda(planos)),
     });
     if (!r.ok) {
       if (r.repetido) console.log(`[email] ${modelo} desta venda já estava na fila (envio ${r.id ?? "?"})`);

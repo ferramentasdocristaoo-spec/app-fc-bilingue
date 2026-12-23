@@ -45,6 +45,17 @@ const SAUDACAO: Record<IdiomaEmail, [string, string]> = {
 };
 
 /** Rodapé fixo (não editável): suporte pelo WhatsApp e resposta por e-mail. */
+/** Rodapé dos envios manuais (23/12, pedido do dono): deixa claro que não é marketing. */
+export const AVISO_ATENDIMENTO: Record<IdiomaEmail, string> = {
+  "pt-BR": "Esta é uma mensagem de atendimento sobre o seu acesso ao {marca}. Não é propaganda.",
+  "pt-PT": "Esta é uma mensagem de apoio sobre o seu acesso às {marca}. Não é publicidade.",
+  en: "This is a service message about your {marca} access. It is not marketing.",
+  es: "Este es un mensaje de atención sobre tu acceso a {marca}. No es publicidad.",
+  fr: "Ceci est un message de service concernant votre accès à {marca}. Ce n'est pas de la publicité.",
+  de: "Dies ist eine Service-Nachricht zu Ihrem Zugang zu {marca}. Es handelt sich nicht um Werbung.",
+  it: "Questo è un messaggio di assistenza sul tuo accesso a {marca}. Non è pubblicità.",
+};
+
 export const RODAPE: Record<IdiomaEmail, { ajuda: string; whatsapp: string; responder: string; aviso: string }> = {
   "pt-BR": { ajuda: "Precisa de ajuda?", whatsapp: "Falar no WhatsApp", responder: "Ou responda este e-mail que a nossa equipe atende.", aviso: "Você recebeu esta mensagem porque tem um cadastro no {marca}." },
   "pt-PT": { ajuda: "Precisa de ajuda?", whatsapp: "Falar no WhatsApp", responder: "Ou responda a este e-mail e a nossa equipa responde.", aviso: "Recebeu esta mensagem porque tem um registo no {marca}." },
@@ -156,6 +167,8 @@ export interface Variaveis {
   link?: string;
   whatsapp?: string;
   suporteEmail?: string;
+  /** Envio manual do Admin: o rodapé diz que é atendimento, não propaganda. */
+  manual?: boolean;
 }
 
 export function escaparHtml(s: string): string {
@@ -170,7 +183,7 @@ export function primeiroNome(nome: string | null | undefined): string {
   return limpo.charAt(0).toLocaleUpperCase() + limpo.slice(1).toLocaleLowerCase();
 }
 
-function preencher(texto: string, idioma: IdiomaEmail, v: Required<Omit<Variaveis, "nome">> & { nome: string }): string {
+function preencher(texto: string, idioma: IdiomaEmail, v: Required<Omit<Variaveis, "nome" | "manual">> & { nome: string }): string {
   const [comNome, semNome] = SAUDACAO[idioma];
   const saudacao = (v.nome ? comNome : semNome).replace("{nome}", v.nome);
   const mapa: Record<string, string> = {
@@ -214,7 +227,7 @@ export function montarEmail(conteudo: TextoModelo, idioma: IdiomaEmail, vars: Va
   const botao = preencher(conteudo.botao, idioma, v).trim();
   const r = RODAPE[idioma];
   const marca = MARCA[idioma];
-  const aviso = r.aviso.replace("{marca}", marca);
+  const aviso = (vars.manual ? `${AVISO_ATENDIMENTO[idioma]} ${r.aviso}` : r.aviso).split("{marca}").join(marca);
   const logo = `${APP_URL_PADRAO}/logo-fc-claro-192.png`;
 
   const html = `<!doctype html>

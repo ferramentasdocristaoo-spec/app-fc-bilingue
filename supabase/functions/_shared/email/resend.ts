@@ -24,6 +24,10 @@ export type ResultadoEnvio =
 
 type Fetch = typeof fetch;
 
+/** Tempo limite do pedido (no Deno sempre existe; em ambientes sem AbortSignal.timeout, sem limite). */
+const limiteTempo = (ms: number): AbortSignal | undefined =>
+  typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
+
 /** Tag do Resend só aceita letras ASCII, números, _ e - (até 256). */
 export function tagSegura(v: string): string {
   return v.normalize("NFD").replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256) || "x";
@@ -59,7 +63,7 @@ export async function enviarResend(apiKey: string, p: PedidoEnvio, f: Fetch = fe
   if (p.chave) headers["Idempotency-Key"] = p.chave.slice(0, 256);
   let resp: Response;
   try {
-    resp = await f(`${RESEND_API}/emails`, { method: "POST", headers, body: JSON.stringify(corpo), signal: AbortSignal.timeout(15_000) });
+    resp = await f(`${RESEND_API}/emails`, { method: "POST", headers, body: JSON.stringify(corpo), signal: limiteTempo(15_000) });
   } catch {
     return { ok: false, erro: "resend_sem_resposta", temporario: true, status: 0 };
   }
@@ -72,7 +76,7 @@ export async function enviarResend(apiKey: string, p: PedidoEnvio, f: Fetch = fe
 export async function consultarResend(apiKey: string, id: string, f: Fetch = fetch): Promise<string | null> {
   try {
     const resp = await f(`${RESEND_API}/emails/${encodeURIComponent(id)}`, {
-      headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(10_000),
+      headers: { Authorization: `Bearer ${apiKey}` }, signal: limiteTempo(10_000),
     });
     if (!resp.ok) return null;
     const j = await resp.json().catch(() => null) as Record<string, unknown> | null;

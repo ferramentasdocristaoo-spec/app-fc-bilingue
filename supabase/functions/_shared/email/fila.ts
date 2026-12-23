@@ -9,6 +9,7 @@ import { enviarResend } from "./resend.ts";
 import { COTA, esperaTentativa, iniciosUtc, MAX_TENTATIVAS } from "./status.ts";
 
 // deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Supa = any;
 
 export interface ConfigEmail {
@@ -38,6 +39,42 @@ export interface LinhaEnvio {
   conteudo: TextoModelo;
   tentativas: number;
   status: string;
+  origem?: string | null;
+}
+
+/**
+ * Registro de prova (email_eventos). Nunca lança: falha no registro não pode travar o envio.
+ * O detalhe nunca leva a chave do Resend; leva só o necessário para provar o que aconteceu.
+ */
+export async function registrarEvento(
+  sb: Supa, envioId: number, tipo: string, detalhe: Record<string, unknown> | null = null,
+  opts: { origem?: "sistema" | "resend" | "consulta"; ocorreuEm?: string; avisoId?: string | null } = {},
+): Promise<"ok" | "repetido" | "erro"> {
+  try {
+    const { error } = await sb.from("email_eventos").insert({
+      envio_id: envioId, tipo, detalhe, origem: opts.origem ?? "sistema",
+      ocorreu_em: opts.ocorreuEm ?? new Date().toISOString(), aviso_id: opts.avisoId ?? null,
+    });
+    if (error?.code === "23505") return "repetido";
+    if (error) { console.warn(`[email] evento ${tipo} do envio ${envioId} não registrado (${error.code ?? "erro"})`); return "erro"; }
+    return "ok";
+  } catch {
+    return "erro";
+  }
+}
+
+export interface SituacaoEndereco { spam: boolean; spamEm: string | null; devolvido: boolean; devolvidoEm: string | null }
+
+/** Se o endereço já marcou um e-mail nosso como spam ou devolveu (bounce). */
+export async function situacaoDoEndereco(sb: Supa, email: string): Promise<SituacaoEndereco> {
+  const r: SituacaoEndereco = { spam: false, spamEm: null, devolvido: false, devolvidoEm: null };
+  const { data } = await sb.from("email_envios").select("status, evento_em").eq("para", email.trim().toLowerCase())
+    .in("status", ["spam", "devolvido"]).order("evento_em", { ascending: false }).limit(20);
+  for (const l of (data ?? []) as { status: string; evento_em: string | null }[]) {
+    if (l.status === "spam" && !r.spam) { r.spam = true; r.spamEm = l.evento_em; }
+    if (l.status === "devolvido" && !r.devolvido) { r.devolvido = true; r.devolvidoEm = l.evento_em; }
+  }
+  return r;
 }
 
 /** Texto do modelo: o editado no Admin (email_modelos) ou o padrão do código. */
@@ -67,6 +104,11 @@ export interface NovoEnvio {
   chave?: string | null;
   criadoPor?: string | null;
   reenvioDe?: number | null;
+  /** Por que este e-mail saiu (prova): "Compra aprovada — pedido X", "Envio manual por admin Y: motivo". */
+  motivo: string;
+  /** Pedido/assinatura que gerou o envio, quando houver. */
+  referencia?: string | null;
+  confirmouSpam?: boolean;
 }
 
 export type ResultadoFila = { ok: true; id: number } | { ok: false; repetido: true; id: number | null } | { ok: false; repetido: false; erro: string };
@@ -76,6 +118,7 @@ export async function enfileirar(sb: Supa, n: NovoEnvio): Promise<ResultadoFila>
     tipo: n.tipo, origem: n.origem, idioma: n.idioma, para: n.para.trim().toLowerCase(), nome: n.nome ?? null,
     conteudo: n.conteudo, assunto: n.conteudo.assunto, status: "na_fila", chave: n.chave ?? null,
     criado_por: n.criadoPor ?? null, reenvio_de: n.reenvioDe ?? null,
+    motivo: n.motivo.slice(0, 300), referencia: n.referencia ?? null, confirmou_spam: !!n.confirmouSpam,
   };
   const { data, error } = await sb.from("email_envios").insert(linha).select("id").single();
   if (error?.code === "23505") {
@@ -83,7 +126,12 @@ export async function enfileirar(sb: Supa, n: NovoEnvio): Promise<ResultadoFila>
     return { ok: false, repetido: true, id: ja?.id ?? null };
   }
   if (error || !data) return { ok: false, repetido: false, erro: error?.code ?? "erro" };
-  return { ok: true, id: Number(data.id) };
+  const id = Number(data.id);
+  await registrarEvento(sb, id, "criado", {
+    origem: n.origem, tipo: n.tipo, idioma: n.idioma, motivo: linha.motivo, referencia: linha.referencia,
+    por: n.criadoPor ?? null, reenvio_de: n.reenvioDe ?? null, ...(n.confirmouSpam ? { confirmou_spam: true } : {}),
+  });
+  return { ok: true, id };
 }
 
 export interface Cota { dia: number; mes: number; limiteDia: number; limiteMes: number }
@@ -100,9 +148,11 @@ export async function lerCota(sb: Supa, agora: Date = new Date()): Promise<Cota>
 }
 
 /** Monta o HTML/texto final de uma linha da fila (o mesmo usado na prévia do Admin). */
-export function montarDaLinha(l: Pick<LinhaEnvio, "idioma" | "para" | "nome" | "conteudo">, cfg: Pick<ConfigEmail, "appUrl" | "whatsapp" | "responderPara">) {
+export function montarDaLinha(l: Pick<LinhaEnvio, "idioma" | "para" | "nome" | "conteudo" | "origem">, cfg: Pick<ConfigEmail, "appUrl" | "whatsapp" | "responderPara">) {
   const idioma: IdiomaEmail = ehIdioma(l.idioma) ? l.idioma : "pt-BR";
-  return montarEmail(l.conteudo, idioma, { nome: l.nome, email: l.para, link: cfg.appUrl, whatsapp: cfg.whatsapp, suporteEmail: cfg.responderPara });
+  // Tudo que não é a entrega automática da venda é envio manual: rodapé "atendimento, não propaganda".
+  const manual = !!l.origem && l.origem !== "venda";
+  return montarEmail(l.conteudo, idioma, { nome: l.nome, email: l.para, link: cfg.appUrl, whatsapp: cfg.whatsapp, suporteEmail: cfg.responderPara, manual });
 }
 
 export interface ResumoFila { enviados: number; falhas: number; adiados: number; ids: number[] }
@@ -136,6 +186,7 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
         status: "na_fila", tentativas: Math.max(0, l.tentativas - 1), erro: mesEsgotado ? "limite_mensal" : "limite_diario",
         proxima_tentativa: proxima, atualizado_em: new Date().toISOString(),
       }).eq("id", l.id);
+      await registrarEvento(sb, l.id, "adiado", { motivo: mesEsgotado ? "limite_mensal" : "limite_diario", proxima_tentativa: proxima });
       resumo.adiados++;
       continue;
     }
@@ -149,7 +200,10 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
     if (r.ok) {
       await sb.from("email_envios").update({
         status: "enviado", resend_id: r.id, erro: null, enviado_em: agoraIso, evento_em: agoraIso, atualizado_em: agoraIso,
+        // Prova: exatamente o que saiu, de quem e para onde as respostas vão.
+        remetente: cfg.de, responder_para: cfg.responderPara, assunto_enviado: pronto.assunto, html_enviado: pronto.html, texto_enviado: pronto.texto,
       }).eq("id", l.id);
+      await registrarEvento(sb, l.id, "aceito", { resend_id: r.id, tentativa: l.tentativas }, { ocorreuEm: agoraIso });
       if (cota) { cota.dia++; cota.mes++; }
       resumo.enviados++;
       continue;
@@ -161,6 +215,7 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
     await sb.from("email_envios").update({
       status: tentarDeNovo ? "na_fila" : "falhou", erro: r.erro, proxima_tentativa: proxima, atualizado_em: agoraIso,
     }).eq("id", l.id);
+    await registrarEvento(sb, l.id, "falha_envio", { erro: r.erro, http: r.status, tentativa: l.tentativas, nova_tentativa: tentarDeNovo ? proxima : null }, { ocorreuEm: agoraIso });
     if (r.limite && cota) { if (r.limite === "dia") cota.dia = cota.limiteDia; else cota.mes = cota.limiteMes; }
     console.warn(`[email] envio ${l.id}: ${r.erro} (HTTP ${r.status})${tentarDeNovo ? " — fica na fila" : ""}`);
     if (tentarDeNovo) resumo.adiados++; else resumo.falhas++;

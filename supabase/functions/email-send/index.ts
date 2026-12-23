@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { ehIdioma, ehModeloAuto, IDIOMAS_EMAIL, MODELOS, padrao, validarModelo, AUTOMATICO_PADRAO, type IdiomaEmail, type Modelo } from "../_shared/email/modelos.ts";
-import { conteudoDoModelo, conteudoPara, enfileirar, lerConfig, lerCota, montarDaLinha, processarFila, type LinhaEnvio } from "../_shared/email/fila.ts";
+import { conteudoDoModelo, conteudoPara, enfileirar, lerConfig, lerCota, montarDaLinha, processarFila, registrarEvento, situacaoDoEndereco, type LinhaEnvio } from "../_shared/email/fila.ts";
+import { MOTIVOS_MANUAIS, motivoManual } from "../_shared/email/motivos.ts";
 import { consultarResend } from "../_shared/email/resend.ts";
 import { AINDA_MUDA, avancar, emailValido, statusDoEvento } from "../_shared/email/status.ts";
 
@@ -10,9 +11,11 @@ import { AINDA_MUDA, avancar, emailValido, statusDoEvento } from "../_shared/ema
 //   status     {}                                   chave configurada? cota do dia/mês, fila, automáticos
 //   historico  { busca?, tipo?, antes? }            últimos envios (50 por página)
 //   atualizar  {}                                   consulta no Resend o status dos envios recentes
-//   ver        { id }                               HTML do e-mail (prévia)
-//   enviar     { para, tipo, idioma, nome?, assunto?, texto?, comBotao?, chave }   escrever agora
-//   reenviar   { id, chave }                        manda de novo (modelo de venda sai com o texto atual)
+//   ver        { id }                               HTML do e-mail (o exato que saiu, se já saiu; senão a prévia)
+//   detalhe    { id }                               registro de prova: motivo, remetente, linha do tempo de eventos
+//   enviar     { para, tipo, idioma, nome?, assunto?, texto?, comBotao?, motivo, obs?, chave, confirmarSpam? }
+//   reenviar   { id, obs?, chave, confirmarSpam? }   manda de novo (modelo de venda sai com o texto atual)
+//   Endereço que marcou um e-mail nosso como spam: envio manual só com confirmarSpam=true (409 marcado_spam).
 //   processar  {}                                   tenta agora o que está na fila
 //   modelos    {}                                   modelos (editados ou padrão) + automáticos
 //   salvar_modelo { modelo, idioma, assunto, titulo, texto, botao } · restaurar_modelo { modelo, idioma }
@@ -30,7 +33,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const CAMPOS = "id, criado_em, tipo, origem, idioma, para, nome, assunto, status, erro, tentativas, enviado_em, evento_em, criado_por, reenvio_de, resend_id";
+const CAMPOS = "id, criado_em, tipo, origem, idioma, para, nome, assunto, status, erro, tentativas, enviado_em, evento_em, criado_por, reenvio_de, resend_id, motivo";
 
 type Creds = { _admin_email?: unknown; _admin_password?: unknown };
 
@@ -113,7 +116,11 @@ Deno.serve(async (req) => {
         const final = avancar(l.status, novo);
         const agora = new Date().toISOString();
         await sb.from("email_envios").update({ evento_em: agora, ...(final !== l.status ? { status: final, atualizado_em: agora } : {}) }).eq("id", l.id);
-        if (final !== l.status) atualizados++;
+        if (final !== l.status) {
+          atualizados++;
+          // Sem o webhook, a consulta também deixa registro (a hora é a da consulta, não a do fato).
+          await registrarEvento(sb, l.id, `consulta_${final}`, { status_resend: novo }, { origem: "consulta" });
+        }
         await new Promise((r) => setTimeout(r, 150));
       }
       return json({ ok: true, atualizados });
@@ -121,10 +128,22 @@ Deno.serve(async (req) => {
 
     if (body.acao === "ver") {
       const id = Number(body.id);
-      const { data, error } = await sb.from("email_envios").select("id, idioma, para, nome, conteudo").eq("id", id).maybeSingle();
+      const { data, error } = await sb.from("email_envios").select("id, idioma, para, nome, conteudo, origem, assunto_enviado, html_enviado").eq("id", id).maybeSingle();
       if (error || !data) return json({ ok: false, error: "nao_encontrado" }, 404);
-      const pronto = montarDaLinha(data as LinhaEnvio, cfg);
-      return json({ ok: true, assunto: pronto.assunto, html: pronto.html });
+      if (data.html_enviado) return json({ ok: true, assunto: data.assunto_enviado ?? "", html: data.html_enviado, exato: true });
+      const pronto = montarDaLinha(data as Pick<LinhaEnvio, "idioma" | "para" | "nome" | "conteudo" | "origem">, cfg);
+      return json({ ok: true, assunto: pronto.assunto, html: pronto.html, exato: false });
+    }
+
+    if (body.acao === "detalhe") {
+      const id = Number(body.id);
+      const { data, error } = await sb.from("email_envios")
+        .select(`${CAMPOS}, referencia, remetente, responder_para, assunto_enviado, confirmou_spam, atualizado_em`).eq("id", id).maybeSingle();
+      if (error || !data) return json({ ok: false, error: "nao_encontrado" }, 404);
+      const { data: eventos } = await sb.from("email_eventos").select("id, tipo, ocorreu_em, registrado_em, origem, detalhe")
+        .eq("envio_id", id).order("ocorreu_em", { ascending: true }).order("id", { ascending: true }).limit(200);
+      const { resend_id, ...envio } = data;
+      return json({ ok: true, envio: { ...envio, resendId: resend_id }, eventos: eventos ?? [], endereco: await situacaoDoEndereco(sb, data.para) });
     }
 
     if (body.acao === "processar") {
@@ -151,16 +170,28 @@ Deno.serve(async (req) => {
         if (!v.ok) return json({ ok: false, error: v.erro }, 400);
         conteudo = v.modelo;
         const nome = typeof body.nome === "string" ? body.nome.trim().slice(0, 80) || null : null;
-        novo = { tipo, origem: "admin", idioma, para, nome, conteudo, chave: `admin:${chave}`, criadoPor: admin };
+        const motivo = motivoManual(body.motivo, body.obs, admin);
+        if (!motivo) return json({ ok: false, error: "sem_motivo" }, 400);
+        novo = { tipo, origem: "admin", idioma, para, nome, conteudo, chave: `admin:${chave}`, criadoPor: admin, motivo };
       } else {
         const id = Number(body.id);
-        const { data: orig, error } = await sb.from("email_envios").select("id, tipo, idioma, para, nome, conteudo").eq("id", id).maybeSingle();
+        const { data: orig, error } = await sb.from("email_envios").select("id, tipo, idioma, para, nome, conteudo, motivo, referencia").eq("id", id).maybeSingle();
         if (error || !orig) return json({ ok: false, error: "nao_encontrado" }, 404);
         const idioma: IdiomaEmail = ehIdioma(orig.idioma) ? orig.idioma : "pt-BR";
         // E-mail de modelo (ex.: acesso de uma venda) sai com o texto atual do modelo; mensagem livre, igual.
         const conteudo = ehModeloAuto(orig.tipo) ? await conteudoDoModelo(sb, orig.tipo, idioma) : orig.conteudo;
-        novo = { tipo: orig.tipo, origem: "reenvio", idioma, para: orig.para, nome: orig.nome, conteudo, chave: `reenvio:${chave}`, criadoPor: admin, reenvioDe: orig.id };
+        const obs = typeof body.obs === "string" ? body.obs.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+        novo = {
+          tipo: orig.tipo, origem: "reenvio", idioma, para: orig.para, nome: orig.nome, conteudo, chave: `reenvio:${chave}`, criadoPor: admin, reenvioDe: orig.id,
+          referencia: orig.referencia ?? null,
+          motivo: `Reenvio do envio nº ${orig.id} por ${admin}${obs ? ` (${obs})` : ""}. Original: ${orig.motivo ?? "—"}`,
+        };
       }
+
+      // Quem marcou um e-mail nosso como spam só recebe envio manual com confirmação explícita.
+      const endereco = await situacaoDoEndereco(sb, novo.para);
+      if (endereco.spam && body.confirmarSpam !== true) return json({ ok: false, error: "marcado_spam", spamEm: endereco.spamEm }, 409);
+      if (endereco.spam) novo.confirmouSpam = true;
 
       const fila = await enfileirar(sb, novo);
       if (!fila.ok && fila.repetido) return json({ ok: false, error: "envio_repetido", id: fila.id }, 409);
@@ -184,7 +215,7 @@ Deno.serve(async (req) => {
       }));
       const automaticos = { ...AUTOMATICO_PADRAO };
       for (const a of auto ?? []) if (ehModeloAuto(a.modelo)) automaticos[a.modelo] = !!a.ativo;
-      return json({ ok: true, modelos: lista, automaticos });
+      return json({ ok: true, modelos: lista, automaticos, motivos: MOTIVOS_MANUAIS });
     }
 
     if (body.acao === "salvar_modelo" || body.acao === "restaurar_modelo") {
@@ -214,8 +245,11 @@ Deno.serve(async (req) => {
     if (body.acao === "cliente") {
       const email = String(body.email ?? "").trim().toLowerCase();
       if (!emailValido(email)) return json({ ok: true, encontrado: false });
-      const { data } = await sb.from("approved_emails").select("plan, expires_at, bloqueado").eq("email", email).maybeSingle();
-      return json({ ok: true, encontrado: !!data, plano: data?.plan ?? null, validade: data?.expires_at ?? null, bloqueado: !!data?.bloqueado });
+      const [{ data }, endereco] = await Promise.all([
+        sb.from("approved_emails").select("plan, expires_at, bloqueado").eq("email", email).maybeSingle(),
+        situacaoDoEndereco(sb, email),
+      ]);
+      return json({ ok: true, encontrado: !!data, plano: data?.plan ?? null, validade: data?.expires_at ?? null, bloqueado: !!data?.bloqueado, ...endereco });
     }
 
     return json({ ok: false, error: "acao_desconhecida" }, 400);
