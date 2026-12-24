@@ -107,7 +107,8 @@ describe("qual aviso sai em cada dia", () => {
     expect(etapaDoAviso(prazo, dia(1))).toBe(1);
     expect(etapaDoAviso(prazo, dia(0.2))).toBe(1);
     expect(etapaDoAviso(prazo, dia(16))).toBeNull();
-    expect(etapaDoAviso(prazo, dia(-1))).toBeNull();
+    // prazo passou sem o aviso final ter saído: sai o de 1 dia (a exclusão espera)
+    expect(etapaDoAviso(prazo, dia(-1))).toBe(1);
   });
   it("chave única por etapa e por vencimento; idioma do cliente", () => {
     expect(chaveDoAviso(15, { email: "Ana@X.com", expires_at: "2027-12-12T15:00:00Z" })).toBe("exclusao:15:ana@x.com:2027-12-12");
@@ -120,8 +121,11 @@ describe("qual aviso sai em cada dia", () => {
 
 // Banco falso mínimo: fila, eventos, cadastro e a RPC da lista de avisos.
 type Linha = Record<string, unknown>;
-function banco(pendentes: Linha[], acessos: Linha[]) {
-  const t: Record<string, Linha[]> = { email_envios: [], email_eventos: [], email_modelos: [], email_automaticos: [], approved_emails: acessos };
+function banco(pendentes: Linha[], acessos: Linha[], ligada = true) {
+  const t: Record<string, Linha[]> = {
+    email_envios: [], email_eventos: [], email_modelos: [], email_automaticos: [], approved_emails: acessos,
+    limpeza_config: [{ id: 1, apagar_ligado: ligada, avisos_ligados: ligada, dias: 30 }],
+  };
   let seq = 1;
   const q = (tab: string) => {
     const f: ((l: Linha) => boolean)[] = [];
@@ -164,8 +168,10 @@ const cfg: ConfigEmail = { apiKey: "re_teste", de: "FC <noreply@x.com>", respond
 const okResend = (async () => new Response(JSON.stringify({ id: "re-1" }), { status: 200 })) as unknown as typeof fetch;
 
 describe("envio dos avisos (agendador)", () => {
-  const agora = new Date("2027-12-27T12:00:00Z");
-  const p = { email: "ana@x.com", plan: "intl_12m", sku: "KS10841", expires_at: "2027-12-12T12:00:00Z", prazo: "2028-01-11T12:00:00Z", idioma: "fr" };
+  // Relativo a agora: a fila grava criado_em com a hora real (aviso velho na fila é cancelado).
+  const agora = new Date();
+  const iso = (dias: number) => new Date(agora.getTime() + dias * DIA).toISOString();
+  const p = { email: "ana@x.com", plan: "intl_12m", sku: "KS10841", expires_at: iso(-15.5), prazo: iso(14.5), idioma: "fr" };
   it("põe o aviso de 15 dias uma vez só (rodar de novo não repete)", async () => {
     const sb = banco([p], [{ email: "ana@x.com", expires_at: p.expires_at }]);
     const r1 = await mandarAvisosExclusao(sb, { ...cfg, apiKey: null }, agora);
@@ -173,14 +179,14 @@ describe("envio dos avisos (agendador)", () => {
     expect(r1.enfileirados).toBe(1);
     expect(r2).toMatchObject({ enfileirados: 0, repetidos: 1 });
     const e = sb.t.email_envios[0];
-    expect(e).toMatchObject({ tipo: "aviso_exclusao_15", origem: "automatico", idioma: "fr", chave: "exclusao:15:ana@x.com:2027-12-12" });
+    expect(e).toMatchObject({ tipo: "aviso_exclusao_15", origem: "automatico", idioma: "fr", chave: chaveDoAviso(15, p) });
     expect((e.conteudo as { link: string }).link).toContain("10856?price=");
   });
   it("quem renovou sai da fila: na hora do envio o aviso é cancelado", async () => {
     const sb = banco([p], [{ email: "ana@x.com", expires_at: p.expires_at }]);
     await mandarAvisosExclusao(sb, { ...cfg, apiKey: null }, agora);
-    (sb.t.approved_emails[0] as Linha).expires_at = "2028-12-12T12:00:00Z"; // renovou
-    const r = await processarFila(sb, cfg, { f: okResend });
+    (sb.t.approved_emails[0] as Linha).expires_at = iso(365); // renovou
+    const r = await processarFila(sb, cfg, { f: okResend, agora });
     expect(r).toMatchObject({ enviados: 0, cancelados: 1 });
     expect(sb.t.email_envios[0].status).toBe("cancelado");
     expect(sb.t.email_eventos.some((v) => v.tipo === "cancelado")).toBe(true);
@@ -189,6 +195,15 @@ describe("envio dos avisos (agendador)", () => {
     const sb = banco([p], [{ email: "ana@x.com", expires_at: p.expires_at }]);
     const r = await mandarAvisosExclusao(sb, cfg, agora, okResend);
     expect(r.enviados).toBe(1);
+  });
+  it("limpeza desligada ou aviso velho na fila (mais de 3 dias): não sai", async () => {
+    const sb = banco([p], [{ email: "ana@x.com", expires_at: p.expires_at }], false);
+    await mandarAvisosExclusao(sb, { ...cfg, apiKey: null }, agora);
+    expect((await processarFila(sb, cfg, { f: okResend, agora })).cancelados).toBe(1);
+    const sb2 = banco([p], [{ email: "ana@x.com", expires_at: p.expires_at }]);
+    await mandarAvisosExclusao(sb2, { ...cfg, apiKey: null }, agora);
+    sb2.t.email_envios[0].criado_em = new Date(agora.getTime() - 4 * DIA).toISOString();
+    expect((await processarFila(sb2, cfg, { f: okResend, agora })).cancelados).toBe(1);
   });
   it("pagamento cancela os avisos que estavam na fila", async () => {
     const sb = banco([p], [{ email: "ana@x.com", expires_at: p.expires_at }]);

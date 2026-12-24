@@ -115,8 +115,12 @@ export async function emailDaVenda(sb: Supa, cfg: ConfigEmail, compra: CompraLid
     if (modelo === "renovacao") {
       // A reativação já mandou "seu acesso voltou" com os dados: a renovação que chega junto não repete.
       const desde = new Date(Date.now() - 6 * 3_600_000).toISOString();
-      const { data: rec } = await sb.from("email_envios").select("id").eq("para", compra.email).eq("tipo", "reativada").gte("criado_em", desde).limit(1);
-      if (rec?.length) { console.log("[email] renovação junto da reativação: já avisada"); return; }
+      // Olha também o aviso da reativação já gravado (o e-mail dela entra na fila em segundo plano, depois).
+      const [{ data: rec }, { data: ev }] = await Promise.all([
+        sb.from("email_envios").select("id").eq("para", compra.email).eq("tipo", "reativada").gte("criado_em", desde).limit(1),
+        sb.from("purchase_webhook_eventos").select("chave").eq("email", compra.email).eq("evento", "assinatura_reativada").gte("created_at", desde).limit(1),
+      ]);
+      if (rec?.length || ev?.length) { console.log("[email] renovação junto da reativação: já avisada"); return; }
     }
     const idioma = idiomaDaVenda(raw, planoDaVenda(planos));
     const conteudo: ConteudoEnvio = { ...(await conteudoDoModelo(sb, modelo, idioma)), ...extrasDaVenda(modelo, compra, raw, planos, estado, idioma) };

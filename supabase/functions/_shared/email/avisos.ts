@@ -12,14 +12,16 @@ import { conteudoDoModelo, enfileirar, processarFila, type ConfigEmail, type Sup
 const DIA = 86_400_000;
 
 /**
- * Qual aviso cabe hoje, pelos dias que faltam até a exclusão: (7,15] → 15 · (1,7] → 7 · (0,1] → 1.
- * Se o agendador perder a janela de um aviso, ele não sai atrasado (o seguinte cobre).
+ * Qual aviso cabe hoje, pelos dias que faltam até a exclusão: (7,15] → 15 · (1,7] → 7 · até 1 → 1.
+ * Prazo já passado sem o aviso final ter saído (Resend fora, por ex.): sai o de 1 dia e a exclusão espera a
+ * rodada seguinte (o SQL não apaga sem o aviso de 1 dia entregue ao Resend).
+ * Se o agendador perder a janela do 15 ou do 7, ele não sai atrasado (o seguinte cobre).
  */
 export function etapaDoAviso(prazo: string | Date, agora: Date = new Date()): 15 | 7 | 1 | null {
   const fim = new Date(prazo).getTime();
   if (!Number.isFinite(fim)) return null;
   const faltam = (fim - agora.getTime()) / DIA;
-  if (faltam <= 0 || faltam > 15) return null;
+  if (faltam > 15) return null;
   if (faltam <= 1) return 1;
   if (faltam <= 7) return 7;
   return 15;
@@ -98,8 +100,10 @@ export async function mandarAvisosExclusao(sb: Supa, cfg: ConfigEmail, agora: Da
  * Envio manual (Admin) de um modelo que usa dados da assinatura: completa com o que está gravado na pessoa
  * (validade, data da exclusão, link do checkout do plano). Pessoa sem cadastro: só o texto do modelo.
  */
-export async function extrasDoCliente(sb: Supa, email: string, modelo: ModeloAuto, idioma: IdiomaEmail, diasLimpeza = 30): Promise<Pick<ConteudoEnvio, "link" | "dados" | "resumo">> {
+export async function extrasDoCliente(sb: Supa, email: string, modelo: ModeloAuto, idioma: IdiomaEmail, diasPadrao = 30): Promise<Pick<ConteudoEnvio, "link" | "dados" | "resumo">> {
   try {
+    const { data: cfgL } = await sb.from("limpeza_config").select("dias").eq("id", 1).maybeSingle();
+    const diasLimpeza = Number(cfgL?.dias) || diasPadrao;
     const { data } = await sb.from("approved_emails").select("plan, sku, expires_at").eq("email", email.trim().toLowerCase()).maybeSingle();
     if (!data) return {};
     const exp = data.expires_at as string | null;

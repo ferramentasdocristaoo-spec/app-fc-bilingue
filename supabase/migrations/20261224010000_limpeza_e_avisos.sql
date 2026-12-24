@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS public.limpeza_config (
   atualizado_por text
 );
 INSERT INTO public.limpeza_config (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+-- Revisão 24/12: apagar só com os avisos ligados e a data de ligar preenchida (ninguém sai sem aviso).
+ALTER TABLE public.limpeza_config DROP CONSTRAINT IF EXISTS limpeza_config_apagar_com_avisos;
+ALTER TABLE public.limpeza_config ADD CONSTRAINT limpeza_config_apagar_com_avisos
+  CHECK (NOT apagar_ligado OR (avisos_ligados AND avisos_ligados_em IS NOT NULL));
 ALTER TABLE public.limpeza_config ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.limpeza_config FROM anon, authenticated;
 
@@ -95,28 +99,45 @@ AS $$
   FROM public.limpeza_config c WHERE c.id = 1;
 $$;
 
--- Todos os vencidos (expires_at no passado), com o prazo e a situação:
+-- Todos os vencidos, UMA linha por e-mail (minúsculo): a pessoa só conta como vencida se TODAS as linhas dela
+-- estão vencidas (há linhas antigas com maiúscula ao lado da atual; ver 20261202010000_email_sem_maiuscula.sql).
+-- Situação:
 --   apagar · mantido_admin (e-mail de admin) · mantido_livraria (comprou e-book da Livraria, compra vitalícia:
 --   decisão do dono pendente) · mantido_pagamento_recente (houve pagamento perto/depois do vencimento e a
---   validade não andou: algo falhou, precisa olhar à mão).
--- Sem validade (acesso manual/vitalício) nunca entra.
+--   validade não andou: algo falhou, precisa olhar à mão) · aguardando_aviso (com os avisos ligados, o aviso
+--   de 1 dia ainda não saiu para este vencimento: não apaga sem avisar).
+-- Linha sem validade (acesso manual/vitalício) tira a pessoa da lista.
 CREATE OR REPLACE FUNCTION public.limpeza_vencidos(p_dias integer)
 RETURNS TABLE (email text, plan text, sku text, expires_at timestamptz, prazo timestamptz, situacao text)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-  SELECT lower(a.email), a.plan, a.sku, a.expires_at, public.limpeza_prazo(a.expires_at, p_dias),
+  WITH pessoas AS (
+    SELECT lower(a.email) AS email,
+           (array_agg(a.plan ORDER BY a.expires_at DESC))[1] AS plan,
+           (array_agg(a.sku ORDER BY a.expires_at DESC))[1] AS sku,
+           max(a.expires_at) AS expires_at
+      FROM public.approved_emails a
+     GROUP BY lower(a.email)
+    HAVING bool_and(a.expires_at IS NOT NULL) AND max(a.expires_at) < now()
+  )
+  SELECT p.email, p.plan, p.sku, p.expires_at, public.limpeza_prazo(p.expires_at, p_dias),
     CASE
-      WHEN EXISTS (SELECT 1 FROM public.admin_users u WHERE lower(u.email) = lower(a.email)) THEN 'mantido_admin'
-      WHEN EXISTS (SELECT 1 FROM public.library_entitlements l WHERE lower(l.email) = lower(a.email)) THEN 'mantido_livraria'
+      WHEN EXISTS (SELECT 1 FROM public.admin_users u WHERE lower(u.email) = p.email) THEN 'mantido_admin'
+      WHEN EXISTS (SELECT 1 FROM public.library_entitlements l WHERE lower(l.email) = p.email) THEN 'mantido_livraria'
       WHEN EXISTS (SELECT 1 FROM public.purchase_webhook_eventos e
-                    WHERE lower(e.email) = lower(a.email)
+                    WHERE lower(e.email) = p.email
                       AND e.evento IN ('compra_aprovada', 'assinatura_renovada', 'assinatura_reativada')
-                      AND e.created_at >= a.expires_at - interval '3 days') THEN 'mantido_pagamento_recente'
+                      AND e.created_at >= p.expires_at - interval '3 days') THEN 'mantido_pagamento_recente'
+      WHEN (SELECT c.avisos_ligados FROM public.limpeza_config c WHERE c.id = 1)
+       AND public.limpeza_prazo(p.expires_at, p_dias) <= now()
+       AND NOT EXISTS (SELECT 1 FROM public.email_envios en
+                        WHERE lower(en.para) = p.email AND en.tipo = 'aviso_exclusao_1'
+                          AND en.criado_em >= p.expires_at
+                          AND en.status NOT IN ('na_fila', 'enviando', 'cancelado')) THEN 'aguardando_aviso'
       ELSE 'apagar'
     END
-  FROM public.approved_emails a
-  WHERE a.expires_at IS NOT NULL AND a.expires_at < now();
+  FROM pessoas p;
 $$;
 
 CREATE OR REPLACE FUNCTION public.limpeza_mascarar(p_email text)
@@ -154,6 +175,9 @@ BEGIN
   -- Uma rodada por vez.
   PERFORM pg_advisory_xact_lock(hashtext('fc_limpeza_clientes'));
   SELECT * INTO v_cfg FROM public.limpeza_config WHERE id = 1;
+  -- Apagar de verdade só com a limpeza ligada e com os mesmos dias da configuração (os avisos usam esses dias).
+  IF NOT p_simular AND NOT coalesce(v_cfg.apagar_ligado, false) THEN RAISE EXCEPTION 'limpeza desligada (limpeza_config.apagar_ligado)'; END IF;
+  IF NOT p_simular AND p_dias <> v_cfg.dias THEN RAISE EXCEPTION 'p_dias (%) diferente de limpeza_config.dias (%)', p_dias, v_cfg.dias; END IF;
 
   SELECT coalesce(array_agg(v.email ORDER BY v.prazo), '{}') INTO v_lista
     FROM public.limpeza_vencidos(p_dias) v WHERE v.situacao = 'apagar' AND v.prazo <= now();
@@ -186,6 +210,13 @@ BEGIN
   END IF;
 
   FOREACH v_e IN ARRAY v_lista LOOP
+   BEGIN  -- cada pessoa por conta própria: um erro não desfaz as outras nem a rodada
+    -- Tranca as linhas da pessoa e confere de novo: quem renovou agora (webhook no meio da rodada) fica.
+    PERFORM 1 FROM public.approved_emails WHERE lower(email) = v_e FOR UPDATE;
+    IF EXISTS (SELECT 1 FROM public.approved_emails WHERE lower(email) = v_e AND (expires_at IS NULL OR expires_at >= now())) THEN
+      v_cont := v_cont || jsonb_build_object('pulados_renovaram', coalesce((v_cont->>'pulados_renovaram')::int, 0) + 1);
+      CONTINUE;
+    END IF;
     v_hash := encode(sha256(convert_to(v_e, 'UTF8')), 'hex');
     SELECT coalesce(array_agg(id), '{}') INTO v_uids FROM auth.users WHERE lower(email) = v_e;
 
@@ -220,14 +251,17 @@ BEGIN
     -- E-mails enviados: a linha fica como prova (quando, tipo, status, motivo), sem endereço, nome nem conteúdo.
     UPDATE public.email_eventos ev
        SET detalhe = ev.detalhe #- '{clique,ip}' #- '{clique,navegador}' #- '{abertura,ip}' #- '{abertura,navegador}'
+                                #- '{bounce,mensagem}' #- '{bounce,diagnostico}' #- '{motivo}'
       FROM public.email_envios en
      WHERE ev.envio_id = en.id AND lower(en.para) = v_e AND ev.detalhe IS NOT NULL;
     INSERT INTO public.email_eventos (envio_id, tipo, ocorreu_em, origem, detalhe)
     SELECT en.id, 'anonimizado', now(), 'sistema', jsonb_build_object('motivo', 'cliente_excluido', 'email_hash', v_hash)
       FROM public.email_envios en WHERE lower(en.para) = v_e;
     UPDATE public.email_envios
-       SET para = 'excluido-' || left(v_hash, 16) || '@anonimo.invalid', nome = NULL,
+       SET para = 'excluido-' || left(v_hash, 16) || '@anonimo.invalid', nome = NULL, assunto = tipo, erro = NULL,
            conteudo = jsonb_build_object('anonimizado', true), assunto_enviado = NULL, html_enviado = NULL, texto_enviado = NULL,
+           -- Envio manual: some a observação livre do admin (pode ter dado pessoal); fica o motivo escolhido.
+           motivo = CASE WHEN origem IN ('admin', 'reenvio') THEN split_part(motivo, ' — ', 1) ELSE motivo END,
            chave = CASE WHEN chave IS NULL THEN NULL ELSE 'anon:' || id END,
            status = CASE WHEN status IN ('na_fila', 'enviando') THEN 'cancelado' ELSE status END,
            atualizado_em = now()
@@ -239,6 +273,11 @@ BEGIN
     GET DIAGNOSTICS v_n = ROW_COUNT; v_cont := v_cont || jsonb_build_object('approved_emails', coalesce((v_cont->>'approved_emails')::int, 0) + v_n);
     DELETE FROM auth.users WHERE id = ANY(v_uids);
     GET DIAGNOSTICS v_n = ROW_COUNT; v_cont := v_cont || jsonb_build_object('auth_users', coalesce((v_cont->>'auth_users')::int, 0) + v_n);
+    v_cont := v_cont || jsonb_build_object('clientes_apagados', coalesce((v_cont->>'clientes_apagados')::int, 0) + 1);
+   EXCEPTION WHEN OTHERS THEN
+    -- Só o código do erro (a mensagem pode trazer o e-mail). A pessoa fica para a próxima rodada.
+    v_cont := v_cont || jsonb_build_object('erros', coalesce((v_cont->'erros'), '[]'::jsonb) || to_jsonb(SQLSTATE));
+   END;
   END LOOP;
 
   INSERT INTO public.limpeza_registros (modo, origem, dias, quantidade, email_hashes, detalhe)
@@ -250,7 +289,9 @@ $$;
 
 -- ---------- 6) quem recebe aviso hoje (lido pela email-send, ação "avisos_exclusao") ----------
 -- Só com a limpeza E os avisos ligados (aviso de exclusão sem exclusão de verdade seria mentira).
--- Devolve quem será apagado nos próximos 15 dias; a email-send escolhe o aviso (15, 7 ou 1) e a fila não repete.
+-- Devolve quem será apagado nos próximos 15 dias e quem já passou do prazo sem o aviso final ter saído
+-- (aguardando_aviso: recebe o aviso de 1 dia e só é apagado na rodada seguinte); a email-send escolhe o
+-- aviso (15, 7 ou 1) e a fila não repete.
 CREATE OR REPLACE FUNCTION public.limpeza_avisos_pendentes()
 RETURNS TABLE (email text, plan text, sku text, expires_at timestamptz, prazo timestamptz, idioma text)
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -263,7 +304,7 @@ AS $$
   FROM public.limpeza_config c
   CROSS JOIN LATERAL public.limpeza_vencidos(c.dias) v
   WHERE c.id = 1 AND c.avisos_ligados AND c.apagar_ligado
-    AND v.situacao = 'apagar' AND v.prazo > now() AND v.prazo <= now() + interval '15 days';
+    AND ((v.situacao = 'apagar' AND v.prazo > now() AND v.prazo <= now() + interval '15 days') OR v.situacao = 'aguardando_aviso');
 $$;
 
 -- ---------- 7) rodada diária (agendador) ----------
@@ -290,7 +331,12 @@ BEGIN
       timeout_milliseconds := 60000);
     v_avisos := true;
   END IF;
-  v_res := public.limpar_clientes_vencidos(v_cfg.dias, NOT v_cfg.apagar_ligado, 'agendador');
+  -- Falha na limpeza não desfaz o pedido de avisos do dia.
+  BEGIN
+    v_res := public.limpar_clientes_vencidos(v_cfg.dias, NOT v_cfg.apagar_ligado, 'agendador');
+  EXCEPTION WHEN OTHERS THEN
+    v_res := jsonb_build_object('erro', SQLSTATE);
+  END;
   RETURN v_res || jsonb_build_object('avisos_pedidos', v_avisos);
 END;
 $$;
@@ -302,7 +348,8 @@ REVOKE ALL ON FUNCTION public.limpar_clientes_vencidos(integer, boolean, text) F
 REVOKE ALL ON FUNCTION public.limpeza_avisos_pendentes() FROM public, anon, authenticated;
 REVOKE ALL ON FUNCTION public.limpeza_diaria() FROM public, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.limpeza_avisos_pendentes() TO service_role;
-GRANT EXECUTE ON FUNCTION public.limpar_clientes_vencidos(integer, boolean, text) TO service_role;
+-- limpar_clientes_vencidos: sem GRANT a ninguém (só o dono no SQL Editor e o agendador, que rodam como postgres).
+REVOKE ALL ON FUNCTION public.limpar_clientes_vencidos(integer, boolean, text) FROM service_role;
 
 -- ---------- 8) agendador diário: 12:00 UTC = 09:00 de Brasília ----------
 -- Enquanto limpeza_config estiver desligada, ele SÓ SIMULA (registra em limpeza_registros) e não manda aviso.
@@ -327,5 +374,6 @@ COMMIT;
 -- (recebe os 3 avisos antes). As funções purchase-webhook e email-send novas precisam estar publicadas.
 --   UPDATE public.limpeza_config SET apagar_ligado = true, avisos_ligados = true, avisos_ligados_em = now(),
 --          atualizado_em = now(), atualizado_por = 'dono' WHERE id = 1;
--- Desligar:
+-- Desligar (desliga os dois; a data de ligar fica para a carência valer se religar):
 --   UPDATE public.limpeza_config SET apagar_ligado = false, avisos_ligados = false, atualizado_em = now() WHERE id = 1;
+-- Ao religar depois de um tempo desligado, use avisos_ligados_em = now() de novo (dá 15 dias a quem venceu nesse meio-tempo).

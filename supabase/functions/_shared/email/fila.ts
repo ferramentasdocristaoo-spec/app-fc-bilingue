@@ -40,6 +40,7 @@ export interface LinhaEnvio {
   tentativas: number;
   status: string;
   origem?: string | null;
+  criado_em?: string | null;
 }
 
 /**
@@ -193,7 +194,7 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
     }
 
     // Aviso de exclusão: só sai se a pessoa continua sem renovar (quem renovou sai da fila na hora).
-    if (ehModeloAviso(l.tipo) && !(await avisoAindaVale(sb, l.para, agora))) {
+    if (ehModeloAviso(l.tipo) && !(await avisoAindaVale(sb, l.para, agora, l.criado_em))) {
       await cancelarEnvio(sb, l.id, "renovou_ou_saiu");
       resumo.cancelados++;
       continue;
@@ -233,8 +234,15 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
   return resumo;
 }
 
-/** O aviso de exclusão ainda faz sentido? Só se a pessoa ainda tem cadastro e o acesso continua vencido. */
-export async function avisoAindaVale(sb: Supa, email: string, agora: Date = new Date()): Promise<boolean> {
+/**
+ * O aviso de exclusão ainda faz sentido? Só se a limpeza e os avisos continuam ligados, a pessoa ainda tem
+ * cadastro, o acesso continua vencido e o aviso não ficou velho na fila (mais de 3 dias: o texto "em 15 dias"
+ * já estaria errado; o próximo aviso cobre).
+ */
+export async function avisoAindaVale(sb: Supa, email: string, agora: Date = new Date(), criadoEm?: string | null): Promise<boolean> {
+  if (criadoEm && agora.getTime() - Date.parse(criadoEm) > 3 * 86_400_000) return false;
+  const { data: cfg } = await sb.from("limpeza_config").select("apagar_ligado, avisos_ligados").eq("id", 1).maybeSingle();
+  if (!cfg?.apagar_ligado || !cfg?.avisos_ligados) return false;
   const { data, error } = await sb.from("approved_emails").select("expires_at").eq("email", email.trim().toLowerCase()).maybeSingle();
   if (error || !data?.expires_at) return false;
   const fim = Date.parse(data.expires_at);
