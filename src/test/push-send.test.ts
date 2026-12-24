@@ -119,6 +119,11 @@ describe("público da Central de mensagens", () => {
     expect(f({ tipo: "plano", plano: "sem_plano" }).tokens).toEqual(["t5"]);
     expect(f({ tipo: "plano", plano: "vencidos" }).tokens).toEqual(["t6"]);
   });
+  it("plano 'idiomas' inclui quem comprou idioma avulso (idiomas_extras, 24/12/2026)", () => {
+    const comExtra = new Map(acessos);
+    comExtra.set("br@x.com", { ...acessos.get("br@x.com")!, idiomas_extras: ["en"] });
+    expect(filtrarPublico(ins, comExtra, lerPublico({ tipo: "plano", plano: "idiomas" })!, agora).tokens).toEqual(["t1", "t2", "t3", "t4"]);
+  });
   it("por idioma, sozinho ou com plano", () => {
     expect(f({ tipo: "todos", idiomas: ["pt-BR"] }).tokens).toEqual(["t1", "t2"]);
     expect(f({ tipo: "plano", plano: "br", idiomas: ["en", "xx"] }).tokens).toEqual(["t3"]);

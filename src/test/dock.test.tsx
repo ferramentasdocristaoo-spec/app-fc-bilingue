@@ -7,6 +7,8 @@ import { Dock } from "@/components/Dock";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { FontSizeProvider } from "@/hooks/use-font-size";
 import { AuthProvider } from "@/hooks/use-auth";
+import { setPlanoAtual } from "@/i18n/app-languages";
+import { LiberarIdiomaDialog } from "@/components/LiberarIdiomaDialog";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: vi.fn(), from: vi.fn(), auth: { getSession: vi.fn(), onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe() {} } } })), signOut: vi.fn() } } }));
 
@@ -83,6 +85,26 @@ describe("Dock (versão web)", () => {
     expect(screen.getByRole("button", { name: "Ajustes" })).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Ajustes, plano brasileiro: idioma com cadeado aparece como 'Liberar' e abre a janela sem trocar o idioma", async () => {
+    vi.useRealTimers();
+    await i18n.changeLanguage("pt-BR");
+    setPlanoAtual({ plan: "br_mensal", idiomasLiberados: false, idiomasExtras: ["es"] });
+    render(
+      <MemoryRouter>
+        <ThemeProvider><FontSizeProvider><AuthProvider><Dock /><LiberarIdiomaDialog /></AuthProvider></FontSizeProvider></ThemeProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ajustes" }));
+    const select = document.querySelector<HTMLSelectElement>(".dock-select")!;
+    const opcoes = [...select.options].map((o) => [o.value, o.disabled, o.textContent]);
+    expect(opcoes).toContainEqual(["es", false, "Español"]);
+    expect(opcoes).toContainEqual(["en", false, "🔒 English · Liberar"]);
+    fireEvent.change(select, { target: { value: "de" } });
+    expect(await screen.findByRole("heading", { name: "Liberar Alemão" })).toBeInTheDocument();
+    expect(i18n.language).toBe("pt-BR");
+    setPlanoAtual(null);
   });
 
   it("as chaves novas do Dock existem nos 7 idiomas", () => {

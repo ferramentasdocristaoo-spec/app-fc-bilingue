@@ -835,7 +835,16 @@
   "languages": {
     "lockedTitle": "Zusätzliche Sprachen",
     "lockedBody": "Schalte sie in deinem Abo frei, um {{language}} zu nutzen.",
-    "lockedAction": "Sprachen freischalten"
+    "lockedAction": "Sprachen freischalten",
+    "unlockTitle": "{{language}} freischalten",
+    "unlockBody": "Dein Abo enthält brasilianisches Portugiesisch. Um die App auf {{language}} zu nutzen, schalte diese Sprache mit einer Einmalzahlung frei.",
+    "unlockOne": "{{language}} freischalten",
+    "unlockAll": "Alle 6 Sprachen",
+    "unlockAllHint": "Englisch, Spanisch, Französisch, Deutsch, Italienisch und europäisches Portugiesisch",
+    "unlockOneTime": "Einmalzahlung, keine Monatsgebühr: Die Sprache bleibt freigeschaltet, solange dein Konto besteht.",
+    "unlockAfter": "Komm nach dem Bezahlen zurück in die App: Die Sprache erscheint in wenigen Augenblicken von selbst.",
+    "unlockLater": "Jetzt nicht",
+    "unlockShort": "Freischalten"
   },
   "push": {
     "bell": "Benachrichtigungen",

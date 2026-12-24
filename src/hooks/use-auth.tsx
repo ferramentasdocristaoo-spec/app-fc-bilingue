@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useState, ReactNode } from "react
 import i18n from "i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { setLanguageManually } from "@/i18n";
-import { idiomasLiberados, matchAppLanguage, setPlanoAtual, type PlanoAcesso } from "@/i18n/app-languages";
+import { idiomasLiberados, lerIdiomasExtras, matchAppLanguage, setPlanoAtual, type PlanoAcesso } from "@/i18n/app-languages";
+import { CHECKOUT_IDIOMA_ABERTO_KEY } from "@/lib/liberar-idioma";
 import { esquecerPushAoSair } from "@/lib/push";
 import { lembrarAdmin } from "@/hooks/use-is-admin";
 
@@ -28,7 +29,7 @@ interface AuthContextType {
   signOut: () => void;
 }
 
-const AUTH_KEY = "fc-sermon-auth-email";
+export const AUTH_KEY = "fc-sermon-auth-email";
 
 /**
  * "email" (padrão): login antigo, só confere se o e-mail está liberado.
@@ -90,9 +91,10 @@ async function checkAccess(email: string): Promise<AccessInfo> {
     try { sessionStorage.setItem(SEM_ACCESS_INFO_KEY, String(Date.now())); } catch { /* modo privado */ }
   }
   if (!info.error && info.data && typeof info.data === "object") {
-    const d = info.data as { status?: string; plan?: string | null; idiomas_liberados?: boolean };
+    const d = info.data as { status?: string; plan?: string | null; idiomas_liberados?: boolean; idiomas_extras?: unknown };
     const status = RPC_STATUS[d.status ?? ""];
-    if (status) return { status, plano: { plan: d.plan ?? null, idiomasLiberados: d.idiomas_liberados === true } };
+    const extras = lerIdiomasExtras(d.idiomas_extras);
+    if (status) return { status, plano: { plan: d.plan ?? null, idiomasLiberados: d.idiomas_liberados === true, ...(extras.length ? { idiomasExtras: extras } : {}) } };
   }
 
   const rpc = (await supabase.rpc("app_access_status" as never, { _email: email } as never)) as { data: unknown; error: unknown };
@@ -146,12 +148,32 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (AUTH_MODE !== "email") await supabase.auth.signOut();
     };
 
+    // Voltou do checkout de um idioma (aba/PWA visível de novo): confere o plano outra vez para o idioma
+    // comprado aparecer sem sair e entrar. Só nas 2 h depois de abrir o checkout e no máximo 1x a cada 20 s.
+    let ultimaConferencia = 0;
+    const aoVoltar = () => {
+      if (document.visibilityState !== "visible") return;
+      let aberto = 0;
+      try { aberto = Number(localStorage.getItem(CHECKOUT_IDIOMA_ABERTO_KEY)) || 0; } catch { /* sem armazenamento */ }
+      if (!aberto || Date.now() - aberto > 2 * 60 * 60 * 1000 || Date.now() - ultimaConferencia < 20_000) return;
+      const atual = localStorage.getItem(AUTH_KEY);
+      if (!atual) return;
+      ultimaConferencia = Date.now();
+      void checkAccess(atual).then((info) => { if (active && info.status === "ok") setPlanoAtual(info.plano); }).catch(() => { /* sem rede */ });
+    };
+    document.addEventListener("visibilitychange", aoVoltar);
+    window.addEventListener("focus", aoVoltar);
+    const pararDeOuvir = () => {
+      document.removeEventListener("visibilitychange", aoVoltar);
+      window.removeEventListener("focus", aoVoltar);
+    };
+
     if (AUTH_MODE === "email") {
       const saved = localStorage.getItem(AUTH_KEY);
       if (saved) setEmail(saved); // abre já (também sem internet) e confere em seguida
       setLoading(false);
       if (saved) void checkAccess(saved).then((info) => aplicarStatus(saved, info)).catch(() => { /* sem rede */ });
-      return () => { active = false; };
+      return () => { active = false; pararDeOuvir(); };
     }
 
     const applySession = async (sessionEmail: string | null | undefined) => {
@@ -177,6 +199,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     });
     return () => {
       active = false;
+      pararDeOuvir();
       listener.subscription.unsubscribe();
     };
   }, []);

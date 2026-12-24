@@ -214,6 +214,11 @@ export interface PlanoSku {
   plan_name: string;
   months: number;
   unlocks_languages?: boolean | null;
+  /**
+   * Idiomas avulsos que este SKU libera (order bump de pagamento único, 24/12/2026): en, es, fr, de, it, pt-PT.
+   * Vai para approved_emails.idiomas_extras e fica enquanto a conta existir (não depende da validade).
+   */
+  idiomas?: string[] | null;
   /** Só do plano do produto principal: fim do período pago informado pela KawaiPay (piso da validade). */
   valido_ate?: string | null;
   /** Plano do produto principal do pedido: é o nome que fica gravado (upsell/bump não troca o plano). */
@@ -315,6 +320,39 @@ export function aplicarPlanos(atual: EstadoAcesso | null, planos: PlanoSku[], ag
   if (planos.some((p) => p.unlocks_languages)) estado.idiomas_liberados = true;
   if (!estado.sku) estado.sku = planos[0].sku;
   return estado;
+}
+
+// ---------- Idiomas avulsos (order bump de pagamento único, 24/12/2026) ----------
+// No Brasil o plano vem só com pt-BR; cada idioma extra é um produto da KawaiPay (ou "Todos os 6").
+// O sku_plans diz quais idiomas cada SKU libera (coluna idiomas). A compra soma em idiomas_extras;
+// reembolso/chargeback daquele produto tira só os idiomas dele (os que outro produto ainda pago cobre ficam).
+
+/** Idiomas que podem ser comprados à parte (o pt-BR já vem no plano brasileiro). */
+export const IDIOMAS_AVULSOS = ["en", "es", "fr", "de", "it", "pt-PT"] as const;
+
+/** Idiomas válidos que o SKU libera, sem repetir, na ordem de IDIOMAS_AVULSOS. */
+export function idiomasDoPlano(p: Pick<PlanoSku, "idiomas">): string[] {
+  const lista = Array.isArray(p.idiomas) ? p.idiomas.map((x) => str(x)) : [];
+  return IDIOMAS_AVULSOS.filter((code) => lista.includes(code));
+}
+
+export interface CompraDeIdiomas {
+  /** Produto (plan_name do sku_plans: idioma_en, idiomas_todos…): SKU e uuid do mesmo produto contam uma vez. */
+  produto: string;
+  idiomas: string[];
+}
+
+/** Produtos de idioma presentes no aviso (bump ou item principal), um por produto. */
+export function idiomasDaCompra(planos: PlanoSku[]): CompraDeIdiomas[] {
+  const porProduto = new Map<string, Set<string>>();
+  for (const p of planos) {
+    const idiomas = idiomasDoPlano(p);
+    if (!idiomas.length) continue;
+    const set = porProduto.get(p.plan_name) ?? new Set<string>();
+    idiomas.forEach((i) => set.add(i));
+    porProduto.set(p.plan_name, set);
+  }
+  return [...porProduto].map(([produto, set]) => ({ produto, idiomas: IDIOMAS_AVULSOS.filter((c) => set.has(c)) }));
 }
 
 // ---------- Autenticidade do aviso ----------

@@ -2,7 +2,8 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { setLanguageManually } from '@/i18n';
 import type { AppLanguage } from '@/i18n/geo-language';
-import { APP_LANGUAGES, idiomasLiberados, matchAppLanguage, usePlanoAtual } from '@/i18n/app-languages';
+import { APP_LANGUAGES, idiomaAVenda, idiomasLiberados, matchAppLanguage, usePlanoAtual } from '@/i18n/app-languages';
+import { abrirLiberarIdioma } from '@/lib/liberar-idioma';
 
 const languages = APP_LANGUAGES;
 
@@ -21,7 +22,13 @@ export const LanguageSwitcher = ({ className = '', variant = 'horizontal', compa
   const { t, i18n } = useTranslation();
   const current = matchAppLanguage(i18n.resolvedLanguage || i18n.language || 'pt-PT');
   // Trava por plano (app-languages.ts): fora do plano, a opção fica desabilitada.
-  const liberados = idiomasLiberados(usePlanoAtual());
+  const plano = usePlanoAtual();
+  const liberados = idiomasLiberados(plano);
+  // Idioma com cadeado do plano brasileiro: escolhível, abre "Liberar este idioma" sem trocar o idioma.
+  const escolher = (code: AppLanguage) => {
+    if (liberados.includes(code)) void setLanguageManually(code);
+    else if (idiomaAVenda(code, plano)) abrirLiberarIdioma(code);
+  };
 
   if (variant === 'horizontal') {
     return (
@@ -35,12 +42,12 @@ export const LanguageSwitcher = ({ className = '', variant = 'horizontal', compa
         </span>
         <select
           value={current}
-          onChange={(event) => void setLanguageManually(event.target.value as AppLanguage)}
+          onChange={(event) => escolher(event.target.value as AppLanguage)}
           className="absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
         >
           {languages.map((lang) => (
-            <option key={lang.code} value={lang.code} disabled={!liberados.includes(lang.code)}>
-              {liberados.includes(lang.code) ? lang.name : `${lang.name} · ${t('languages.lockedTitle')}`}
+            <option key={lang.code} value={lang.code} disabled={!liberados.includes(lang.code) && !idiomaAVenda(lang.code, plano)}>
+              {liberados.includes(lang.code) ? lang.name : idiomaAVenda(lang.code, plano) ? `🔒 ${lang.name} · ${t('languages.unlockShort')}` : `${lang.name} · ${t('languages.lockedTitle')}`}
             </option>
           ))}
         </select>

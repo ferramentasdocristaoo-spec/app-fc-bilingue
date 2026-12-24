@@ -23,7 +23,7 @@ export type Publico =
   | { tipo: "email"; email: string };
 
 export type Inscricao = { email: string; token: string; lang: string | null };
-export type Acesso = { plan: string | null; bloqueado: boolean; expires_at: string | null; idiomas_liberados: boolean };
+export type Acesso = { plan: string | null; bloqueado: boolean; expires_at: string | null; idiomas_liberados: boolean; /** Idiomas avulsos (24/12/2026). */ idiomas_extras?: string[] };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -67,7 +67,7 @@ function entraNoPlano(a: Acesso | undefined, grupo: GrupoPlano | null, agora: nu
     case null: return true;
     case "br": return plano.startsWith("br_");
     case "intl": return plano.startsWith("intl_");
-    case "idiomas": return a.idiomas_liberados || plano.startsWith("intl_");
+    case "idiomas": return a.idiomas_liberados || (a.idiomas_extras?.length ?? 0) > 0 || plano.startsWith("intl_");
     case "sem_plano": return plano === "" || plano === "manual";
   }
 }

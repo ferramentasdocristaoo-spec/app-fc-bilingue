@@ -12,7 +12,8 @@ import type { AppLanguage } from "@/i18n/geo-language";
 import InstallButton from "@/components/InstallButton";
 import { VIDEO_TUTORIAL_URL, abrirTour } from "@/lib/tour";
 import { useIsAdmin } from "@/hooks/use-is-admin";
-import { APP_LANGUAGES, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
+import { APP_LANGUAGES, idiomaAVenda, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
+import { abrirLiberarIdioma } from "@/lib/liberar-idioma";
 import { VERSIONS_BY_LANG, normalizeBibleLanguage } from "@/data/bible-versions";
 import { getLastRead, libraryProducts } from "@/data/library";
 import { journeyProgressRepository } from "@/features/bible-journey/progress";
@@ -432,16 +433,23 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
   const current = i18n.resolvedLanguage || i18n.language;
   const matched = matchAppLanguage(current);
   // Trava por plano: idioma fora do plano fica desabilitado na lista (ver app-languages.ts).
-  const liberados = idiomasLiberados(usePlanoAtual());
+  const plano = usePlanoAtual();
+  const liberados = idiomasLiberados(plano);
+  // Idioma com cadeado do plano brasileiro: escolhível na lista, abre "Liberar este idioma" (o idioma não muda).
+  const escolher = (code: AppLanguage) => {
+    if (liberados.includes(code)) { void setLanguageManually(code); return; }
+    if (idiomaAVenda(code, plano)) { onClose(); abrirLiberarIdioma(code); }
+  };
 
   return (
     <div className="dock-settings">
       <label className="dock-set-row">
         <span>{t("dock.language")}</span>
-        <select className="dock-select" value={matched} onChange={(e) => void setLanguageManually(e.target.value as AppLanguage)}>
+        <select className="dock-select" value={matched} onChange={(e) => escolher(e.target.value as AppLanguage)}>
           {APP_LANGUAGES.map((l) => {
             const bloqueado = !liberados.includes(l.code);
-            return <option key={l.code} value={l.code} disabled={bloqueado}>{bloqueado ? `${l.name} · ${t("languages.lockedTitle")}` : l.name}</option>;
+            const aVenda = bloqueado && idiomaAVenda(l.code, plano);
+            return <option key={l.code} value={l.code} disabled={bloqueado && !aVenda}>{aVenda ? `🔒 ${l.name} · ${t("languages.unlockShort")}` : bloqueado ? `${l.name} · ${t("languages.lockedTitle")}` : l.name}</option>;
           })}
         </select>
       </label>

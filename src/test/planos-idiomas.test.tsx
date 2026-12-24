@@ -1,8 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import i18n from "i18next";
-import { APP_LANGUAGES, PLANO_KEY, getPlanoAtual, idiomaLiberado, idiomasLiberados, setPlanoAtual } from "@/i18n/app-languages";
+import { APP_LANGUAGES, PLANO_KEY, getPlanoAtual, idiomaAVenda, idiomaLiberado, idiomasLiberados, lerIdiomasExtras, setPlanoAtual } from "@/i18n/app-languages";
+import type { AppLanguage } from "@/i18n/geo-language";
+import { LiberarIdiomaDialog } from "@/components/LiberarIdiomaDialog";
+import { CHECKOUT_IDIOMA_ABERTO_KEY } from "@/lib/liberar-idioma";
 import { MANUAL_LANGUAGE_KEY } from "@/i18n/geo-language";
 import { LanguageFlags } from "@/components/LanguageFlags";
 import { Toaster } from "@/components/ui/toaster";
@@ -93,26 +96,77 @@ describe("Trava de idiomas por plano (idiomasLiberados)", () => {
     expect(idiomasLiberados()).toEqual(TODOS);
   });
 
-  it("bandeiras: plano br_* sem adicional deixa 6 apagadas com cadeado; tocar numa abre o aviso e não troca o idioma", async () => {
+  it("bandeiras: plano br_* sem adicional deixa 6 apagadas com cadeado; tocar numa abre 'Liberar este idioma' e não troca o idioma", async () => {
     await i18n.changeLanguage("pt-BR");
+    localStorage.setItem("fc-sermon-auth-email", "ana@exemplo.com");
     setPlanoAtual({ plan: "br_mensal", idiomasLiberados: false });
-    render(<><LanguageFlags /><Toaster /></>);
+    render(<><LanguageFlags /><LiberarIdiomaDialog /></>);
     expect(document.querySelectorAll(".lang-flag-btn.is-locked")).toHaveLength(6);
     expect(document.querySelectorAll(".lang-flag-btn.is-locked .lang-flag-lock")).toHaveLength(6);
-    expect(document.querySelectorAll(".lang-flag-btn:disabled")).toHaveLength(0); // continua tocável para mostrar o aviso
+    expect(document.querySelectorAll(".lang-flag-btn:disabled")).toHaveLength(0); // continua tocável para abrir a janela
     const br = screen.getByRole("button", { name: "Português (Brasil)" });
     expect(br).not.toHaveClass("is-locked");
     expect(br).toHaveAttribute("aria-pressed", "true");
 
     const en = screen.getByRole("button", { name: "English · Idiomas adicionais" });
-    expect(en).toHaveAttribute("aria-disabled", "true");
+    expect(en).not.toHaveAttribute("aria-disabled"); // acionável: abre a janela de compra
+    expect(en).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(en);
-    expect(await screen.findByText("Idiomas adicionais")).toBeInTheDocument();
-    expect(screen.getByText("Ative na sua assinatura para usar English.")).toBeInTheDocument();
-    const link = screen.getByRole("link", { name: "Ativar idiomas" });
-    expect(link).toHaveAttribute("href", expect.stringContaining("ferramentasdocristao.com"));
+    const janela = await screen.findByTestId("liberar-idioma");
+    expect(within(janela).getByRole("heading", { name: "Liberar Inglês" })).toBeInTheDocument();
+    expect(janela).toHaveTextContent("Para usar o app em inglês, libere este idioma com pagamento único.");
+    const um = within(janela).getByRole("link", { name: /Liberar Inglês\s*R\$ 29,90/ });
+    expect(um).toHaveAttribute("href", "https://app.kawaipay.com/checkout/10891?email=ana%40exemplo.com");
+    expect(um).toHaveAttribute("target", "_blank");
+    const todos = within(janela).getByRole("link", { name: /Todos os 6 idiomas.*R\$ 99,90/ });
+    expect(todos).toHaveAttribute("href", "https://app.kawaipay.com/checkout/10890?email=ana%40exemplo.com");
+    fireEvent.click(um);
+    expect(Number(localStorage.getItem(CHECKOUT_IDIOMA_ABERTO_KEY))).toBeGreaterThan(0);
+    fireEvent.click(within(janela).getByRole("button", { name: "Agora não" }));
+    await waitFor(() => expect(screen.queryByTestId("liberar-idioma")).toBeNull());
     expect(i18n.language).toBe("pt-BR");
     expect(localStorage.getItem(MANUAL_LANGUAGE_KEY)).toBeNull();
+  });
+
+  it("cada idioma leva ao checkout do próprio produto (10891–10896)", async () => {
+    await i18n.changeLanguage("pt-BR");
+    setPlanoAtual({ plan: "br_3m", idiomasLiberados: false });
+    render(<><LanguageFlags /><LiberarIdiomaDialog /></>);
+    const esperado: Record<string, [string, string]> = {
+      "Español": ["Liberar Espanhol", "10892"], "Français": ["Liberar Francês", "10893"], "Deutsch": ["Liberar Alemão", "10894"],
+      "Italiano": ["Liberar Italiano", "10895"], "Português (Portugal)": ["Liberar Português (Portugal)", "10896"],
+    };
+    for (const [bandeira, [titulo, id]] of Object.entries(esperado)) {
+      fireEvent.click(screen.getByRole("button", { name: `${bandeira} · Idiomas adicionais` }));
+      const janela = await screen.findByTestId("liberar-idioma");
+      expect(within(janela).getByRole("heading", { name: titulo })).toBeInTheDocument();
+      expect(within(janela).getByRole("link", { name: new RegExp(`^${titulo.replace(/[()]/g, "\\$&")}`) })).toHaveAttribute("href", `https://app.kawaipay.com/checkout/${id}`);
+      fireEvent.click(within(janela).getByRole("button", { name: "Agora não" }));
+      await waitFor(() => expect(screen.queryByTestId("liberar-idioma")).toBeNull());
+    }
+  });
+
+  it("idiomas avulsos comprados (idiomas_extras) ficam liberados junto do pt-BR; os outros seguem com cadeado", () => {
+    const plano = { plan: "br_mensal", idiomasLiberados: false, idiomasExtras: ["en", "it"] as AppLanguage[] };
+    expect(idiomasLiberados(plano)).toEqual(["pt-BR", "en", "it"]);
+    expect(idiomaAVenda("en", plano)).toBe(false);
+    expect(idiomaAVenda("es", plano)).toBe(true);
+    expect(idiomaAVenda("pt-BR", { plan: "intl_mensal", idiomasLiberados: false })).toBe(false); // intl: só o aviso
+    setPlanoAtual(plano);
+    render(<LanguageFlags />);
+    expect(document.querySelectorAll(".lang-flag-btn.is-locked")).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "English" })).not.toHaveClass("is-locked");
+    // Todos os 6 comprados = os 7.
+    expect(idiomasLiberados({ plan: "br_12m", idiomasLiberados: false, idiomasExtras: ["en", "es", "fr", "de", "it", "pt-PT"] })).toEqual(TODOS);
+    // Gringa continua igual (extras não mudam nada).
+    expect(idiomasLiberados({ plan: "intl_mensal", idiomasLiberados: false, idiomasExtras: ["en"] })).toEqual(TODOS.filter((c) => c !== "pt-BR"));
+  });
+
+  it("idiomas extras ficam guardados no aparelho e lixo é descartado", () => {
+    setPlanoAtual({ plan: "br_6m", idiomasLiberados: false, idiomasExtras: ["fr"] });
+    expect(JSON.parse(localStorage.getItem(PLANO_KEY)!)).toEqual({ plan: "br_6m", idiomasLiberados: false, idiomasExtras: ["fr"] });
+    expect(lerIdiomasExtras(["de", "pt-BR", "xx", "de", 3])).toEqual(["de"]);
+    expect(lerIdiomasExtras("en")).toEqual([]);
   });
 
   it("bandeiras: com o adicional (ou plano intl) nenhuma fica apagada e a troca funciona", async () => {
@@ -154,7 +208,7 @@ describe("Tela de assinatura vencida / bloqueada", () => {
 
   it("as chaves novas existem nos 7 idiomas", () => {
     for (const lng of TODOS) {
-      for (const key of ["access.expiredTitle", "access.expiredBody", "access.blockedTitle", "access.blockedBody", "access.renew", "access.subscribeAgain", "access.backToLogin", "access.signedAs", "languages.lockedTitle", "languages.lockedBody", "languages.lockedAction", "login.errorUnavailable"]) {
+      for (const key of ["access.expiredTitle", "access.expiredBody", "access.blockedTitle", "access.blockedBody", "access.renew", "access.subscribeAgain", "access.backToLogin", "access.signedAs", "languages.lockedTitle", "languages.lockedBody", "languages.lockedAction", "login.errorUnavailable", "languages.unlockTitle", "languages.unlockBody", "languages.unlockOne", "languages.unlockAll", "languages.unlockAllHint", "languages.unlockOneTime", "languages.unlockAfter", "languages.unlockLater", "languages.unlockShort"]) {
         const value = i18n.getFixedT(lng)(key);
         expect(value, `${lng} ${key}`).not.toBe(key);
         expect(value.trim(), `${lng} ${key}`).not.toBe("");
@@ -192,6 +246,36 @@ describe("Tela de assinatura vencida / bloqueada", () => {
     expect(await screen.findByText("dentro:ok@exemplo.com")).toBeInTheDocument();
     await waitFor(() => expect(getPlanoAtual()).toEqual({ plan: "br_12m", idiomasLiberados: false }));
     await waitFor(() => expect(i18n.language).toBe("pt-BR"));
+  });
+
+  it("login lê idiomas_extras da RPC e libera só esses além do pt-BR", async () => {
+    await i18n.changeLanguage("pt-BR");
+    rpc.mockImplementation(async (fn: string) => fn === "app_access_info"
+      ? { data: { status: "ok", plan: "br_mensal", expires_at: "2027-11-01T00:00:00Z", idiomas_liberados: false, idiomas_extras: ["es", "zz"] }, error: null }
+      : { data: null, error: new Error("sem rpc") });
+    localStorage.setItem("fc-sermon-auth-email", "extra@exemplo.com");
+    render(<AuthProvider><Probe /></AuthProvider>);
+    expect(await screen.findByText("dentro:extra@exemplo.com")).toBeInTheDocument();
+    await waitFor(() => expect(getPlanoAtual()).toEqual({ plan: "br_mensal", idiomasLiberados: false, idiomasExtras: ["es"] }));
+    expect(idiomasLiberados()).toEqual(["pt-BR", "es"]);
+  });
+
+  it("voltando do checkout de um idioma, confere o plano de novo e o idioma comprado aparece", async () => {
+    let extras: string[] = [];
+    rpc.mockImplementation(async (fn: string) => fn === "app_access_info"
+      ? { data: { status: "ok", plan: "br_mensal", expires_at: "2027-11-01T00:00:00Z", idiomas_liberados: false, idiomas_extras: extras }, error: null }
+      : { data: null, error: new Error("sem rpc") });
+    localStorage.setItem("fc-sermon-auth-email", "volta@exemplo.com");
+    render(<AuthProvider><Probe /></AuthProvider>);
+    await waitFor(() => expect(getPlanoAtual()?.plan).toBe("br_mensal"));
+    const chamadas = rpc.mock.calls.length;
+    // Sem checkout aberto, voltar para a aba não pergunta de novo.
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(rpc.mock.calls.length).toBe(chamadas);
+    extras = ["fr"];
+    localStorage.setItem(CHECKOUT_IDIOMA_ABERTO_KEY, String(Date.now()));
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(getPlanoAtual()?.idiomasExtras).toEqual(["fr"]));
   });
 
   it("RPC app_access_info ainda não aplicada (404): cai na app_access_status e não pergunta de novo na sessão", async () => {

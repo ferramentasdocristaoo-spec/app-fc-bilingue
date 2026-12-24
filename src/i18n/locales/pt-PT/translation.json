@@ -835,7 +835,16 @@
   "languages": {
     "lockedTitle": "Idiomas adicionais",
     "lockedBody": "Ativa na tua subscrição para usares {{language}}.",
-    "lockedAction": "Ativar idiomas"
+    "lockedAction": "Ativar idiomas",
+    "unlockTitle": "Desbloquear {{language}}",
+    "unlockBody": "O teu plano inclui o português do Brasil. Para usares a app em {{language}}, desbloqueia este idioma com um pagamento único.",
+    "unlockOne": "Desbloquear {{language}}",
+    "unlockAll": "Todos os 6 idiomas",
+    "unlockAllHint": "Inglês, espanhol, francês, alemão, italiano e português de Portugal",
+    "unlockOneTime": "Pagamento único, sem mensalidade: o idioma fica desbloqueado enquanto a tua conta existir.",
+    "unlockAfter": "Depois de pagares, volta à app: o idioma aparece sozinho em instantes.",
+    "unlockLater": "Agora não",
+    "unlockShort": "Desbloquear"
   },
   "push": {
     "bell": "Notificações",

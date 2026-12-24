@@ -47,8 +47,22 @@ export function matchAppLanguage(current: string): AppLanguage {
 export interface PlanoAcesso {
   /** plan_name do sku_plans (br_mensal, br_12m, intl_mensal…); null = sem plano registrado. */
   plan: string | null;
-  /** Adicional de idiomas comprado (ou plano que já inclui os 7). */
+  /** Adicional antigo de idiomas (tudo ou nada) ou liberação manual: todos os 7. */
   idiomasLiberados: boolean;
+  /**
+   * Idiomas avulsos comprados à parte (order bump de pagamento único, 24/12/2026): en, es, fr, de, it, pt-PT.
+   * Somam ao plano e não dependem da validade. Ausente = nenhum.
+   */
+  idiomasExtras?: AppLanguage[];
+}
+
+/** Idiomas que podem ser comprados à parte no Brasil (o pt-BR já vem no plano). */
+export const IDIOMAS_AVULSOS: readonly AppLanguage[] = INTERNACIONAIS;
+
+/** Lista de idiomas avulsos vinda do banco/aparelho: só códigos conhecidos, sem repetir, na ordem do seletor. */
+export function lerIdiomasExtras(v: unknown): AppLanguage[] {
+  if (!Array.isArray(v)) return [];
+  return IDIOMAS_AVULSOS.filter((code) => v.includes(code));
 }
 
 export const PLANO_KEY = 'fc-sermon-plano';
@@ -59,7 +73,12 @@ function lerPlanoSalvo(): PlanoAcesso | null {
     const raw = localStorage.getItem(PLANO_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PlanoAcesso>;
-    return { plan: typeof parsed.plan === 'string' ? parsed.plan : null, idiomasLiberados: parsed.idiomasLiberados === true };
+    const extras = lerIdiomasExtras(parsed.idiomasExtras);
+    return {
+      plan: typeof parsed.plan === 'string' ? parsed.plan : null,
+      idiomasLiberados: parsed.idiomasLiberados === true,
+      ...(extras.length ? { idiomasExtras: extras } : {}),
+    };
   } catch {
     return null;
   }
@@ -96,14 +115,17 @@ export function usePlanoAtual(): PlanoAcesso | null {
  * Quais idiomas o usuário pode usar.
  * - Sem plano conhecido (null, "manual", lista antiga de e-mails): todos os 7 — comportamento
  *   anterior, para não travar quem já tinha acesso antes dos planos (anotado no PENDENTE).
- * - `br_*` sem adicional: só pt-BR.
+ * - `br_*`: pt-BR + os idiomas avulsos comprados (idiomas_extras).
  * - `intl_*` sem adicional: os 6 internacionais (todos menos pt-BR).
- * - Adicional de idiomas (idiomas_liberados): todos os 7.
+ * - Adicional antigo / liberação manual (idiomas_liberados): todos os 7.
  */
 export function idiomasLiberados(plano: PlanoAcesso | null = planoAtual): readonly AppLanguage[] {
   if (!plano || !plano.plan) return TODOS;
   if (plano.idiomasLiberados) return TODOS;
-  if (plano.plan.startsWith('br_')) return ['pt-BR'];
+  if (plano.plan.startsWith('br_')) {
+    const extras = lerIdiomasExtras(plano.idiomasExtras);
+    return TODOS.filter((code) => code === 'pt-BR' || extras.includes(code));
+  }
   if (plano.plan.startsWith('intl_')) return INTERNACIONAIS;
   return TODOS;
 }
@@ -111,4 +133,12 @@ export function idiomasLiberados(plano: PlanoAcesso | null = planoAtual): readon
 /** O idioma pedido está no plano? */
 export function idiomaLiberado(code: AppLanguage, plano: PlanoAcesso | null = planoAtual): boolean {
   return idiomasLiberados(plano).includes(code);
+}
+
+/**
+ * Idioma com cadeado que pode ser comprado à parte (janela "Liberar este idioma"): só no plano brasileiro e só
+ * os 6 de fora. No plano internacional o pt-BR continua só com o aviso (é do plano brasileiro, em reais).
+ */
+export function idiomaAVenda(code: AppLanguage, plano: PlanoAcesso | null = planoAtual): boolean {
+  return !!plano?.plan?.startsWith('br_') && IDIOMAS_AVULSOS.includes(code) && !idiomaLiberado(code, plano);
 }

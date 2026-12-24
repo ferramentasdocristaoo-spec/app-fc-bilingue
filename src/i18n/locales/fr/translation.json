@@ -835,7 +835,16 @@
   "languages": {
     "lockedTitle": "Langues supplémentaires",
     "lockedBody": "Ajoutez-les à votre abonnement pour utiliser {{language}}.",
-    "lockedAction": "Activer les langues"
+    "lockedAction": "Activer les langues",
+    "unlockTitle": "Débloquer {{language}}",
+    "unlockBody": "Votre abonnement comprend le portugais du Brésil. Pour utiliser l’app en {{language}}, débloquez cette langue en un seul paiement.",
+    "unlockOne": "Débloquer {{language}}",
+    "unlockAll": "Les 6 langues",
+    "unlockAllHint": "Anglais, espagnol, français, allemand, italien et portugais européen",
+    "unlockOneTime": "Paiement unique, sans abonnement : la langue reste débloquée tant que votre compte existe.",
+    "unlockAfter": "Après le paiement, revenez dans l’app : la langue apparaît toute seule en quelques instants.",
+    "unlockLater": "Pas maintenant",
+    "unlockShort": "Débloquer"
   },
   "push": {
     "bell": "Notifications",

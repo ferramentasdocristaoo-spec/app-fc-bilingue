@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { aplicarPlanos, autorizarAviso, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
+import { aplicarPlanos, autorizarAviso, chaveDoEvento, idiomasDaCompra, lerCompra, planosComPeriodo, type CompraLida, type CompraDeIdiomas, type EstadoAcesso, type PlanoSku } from "./parse.ts";
 import { emailDaVenda } from "./email-venda.ts";
 import { lerConfig } from "../_shared/email/fila.ts";
 import { mascararEmail } from "../_shared/email/status.ts";
@@ -14,6 +14,9 @@ import { mascararEmail } from "../_shared/email/status.ts";
 // SKU desconhecido não libera nada (a mesma loja vende os e-books da Livraria).
 // E-mail da venda (23/12/2026): depois de gravar o acesso, põe na fila o e-mail de acesso/renovação/
 // cancelamento (Resend) e tenta mandar em segundo plano. Falha no e-mail nunca muda a resposta nem o acesso.
+// Idiomas avulsos (24/12/2026): SKU com sku_plans.idiomas (order bump de pagamento único, junto da assinatura
+// ou sozinho) soma os idiomas em approved_emails.idiomas_extras sem mexer no plano nem na validade; reembolso/
+// chargeback desse produto tira só os idiomas dele. Ficam enquanto a conta existir (a limpeza apaga junto).
 // Autenticidade (22/12/2026): com o secret KAWAIPAY_WEBHOOK_TOKEN definido, só aceita aviso com
 // `Authorization: Bearer <token>` (o token cadastrado no webhook da KawaiPay); sem ele, 401.
 
@@ -57,10 +60,12 @@ Deno.serve(async (req) => {
     const candidatos = [...new Set(compra.itens.flatMap((i) => i.candidatos))];
     let planos: PlanoSku[] = [];
     if (candidatos.length) {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("sku_plans")
-        .select("sku, plan_name, months, unlocks_languages")
+        .select("sku, plan_name, months, unlocks_languages, idiomas")
         .in("sku", candidatos);
+      // Banco ainda sem o SQL 20261224020000 (coluna idiomas): lê como antes, sem idiomas avulsos.
+      if (error?.code === "42703") ({ data, error } = await supabase.from("sku_plans").select("sku, plan_name, months, unlocks_languages").in("sku", candidatos));
       if (error) { console.error("Erro ao ler sku_plans:", error); return json({ error: "Erro ao ler planos" }, 500); }
       planos = planosComPeriodo(compra, (data ?? []) as PlanoSku[]);
     }
@@ -104,6 +109,22 @@ Deno.serve(async (req) => {
 type Supa = any;
 type Resultado = { resposta: Response; aplicado: boolean };
 const naoAplicado = (resposta: Response): Resultado => ({ resposta, aplicado: false });
+
+/**
+ * Idiomas avulsos: uma chamada por produto às funções do SQL 20261224020000 (somam/tiram na própria linha,
+ * sem ler-e-regravar: o aviso do bump e o do plano podem chegar ao mesmo tempo). Devolve false se falhou.
+ */
+async function mexerIdiomas(supabase: Supa, email: string, compras: CompraDeIdiomas[], acao: "adicionar" | "remover", pedido: string | null): Promise<boolean> {
+  let ok = true;
+  for (const c of compras) {
+    const { error } = acao === "adicionar"
+      ? await supabase.rpc("fc_idiomas_adicionar", { _email: email, _produto: c.produto, _idiomas: c.idiomas, _pedido: pedido })
+      : await supabase.rpc("fc_idiomas_remover", { _email: email, _produto: c.produto, _idiomas: c.idiomas });
+    if (error) { ok = false; console.error(`Erro ao ${acao} idiomas (${c.produto}; rode o SQL 2026-12-24 idiomas):`, error); }
+    else console.log(`Idiomas ${acao === "adicionar" ? "liberados" : "retirados"}: ${mascararEmail(email)} | ${c.produto}: ${c.idiomas.join(", ")}`);
+  }
+  return ok;
+}
 
 /** Status informativo da assinatura. Em separado e sem derrubar nada: a coluna vem do SQL de 22/12. */
 async function marcarStatus(supabase: Supa, email: string, status: string) {
@@ -151,11 +172,20 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   if (compra.acao === "bloquear") {
     if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
     if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
-    // Reembolso só do adicional de idiomas: tira os idiomas e mantém o plano.
+    // Reembolso só de idioma(s) avulso(s) / do adicional antigo: tira só os idiomas e mantém o plano.
     const soAdicional = planos.every((p) => p.months === 0);
-    const patch = soAdicional ? { idiomas_liberados: false } : { bloqueado: true };
-    const { error } = await supabase.from("approved_emails").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", atual.id);
-    if (error) { console.error("Erro ao bloquear:", error); return naoAplicado(json({ error: "Erro ao bloquear" }, 500)); }
+    const avulsos = idiomasDaCompra(planos);
+    if (avulsos.length) {
+      const ok = await mexerIdiomas(supabase, email, avulsos, "remover", null);
+      if (!ok && soAdicional) return naoAplicado(json({ error: "Erro ao tirar idiomas" }, 500));
+    }
+    // idiomas_liberados (tudo liberado) só cai com o adicional ANTIGO (unlocks_languages), nunca por idioma avulso.
+    const legado = planos.some((p) => p.unlocks_languages);
+    const patch = soAdicional ? (legado ? { idiomas_liberados: false } : null) : { bloqueado: true };
+    if (patch) {
+      const { error } = await supabase.from("approved_emails").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", atual.id);
+      if (error) { console.error("Erro ao bloquear:", error); return naoAplicado(json({ error: "Erro ao bloquear" }, 500)); }
+    }
     if (!soAdicional) await marcarStatus(supabase, email, compra.evento === "chargeback" ? "chargeback" : "reembolsada");
     console.log(`Acesso ${soAdicional ? "sem idiomas adicionais" : "bloqueado"}: ${email} (${compra.evento})`);
     return { resposta: json({ success: true, action: soAdicional ? "languages_revoked" : "blocked", email }), aplicado: true };
@@ -169,19 +199,27 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   }
   const agoraIso = new Date().toISOString();
 
+  const avulsos = idiomasDaCompra(planos);
   if (!planos.some((p) => p.months > 0)) {
-    // Só o adicional (bump), que a KawaiPay também avisa num webhook próprio, às vezes junto com o do
-    // plano: nunca reescreve validade/plano de quem já existe (senão apagaria a validade recém-paga).
-    // Sem cadastro, cria a linha já vencida (o plano, quando chegar, estende a partir de hoje).
+    // Só idioma(s) avulso(s) / o adicional antigo (bump), que a KawaiPay também avisa num webhook próprio, às
+    // vezes junto com o do plano: nunca reescreve validade/plano de quem já existe (senão apagaria a validade
+    // recém-paga). Sem cadastro, cria a linha já vencida (o plano, quando chegar, estende a partir de hoje).
+    const legado = planos.some((p) => p.unlocks_languages);
     const { error: insErr } = await supabase.from("approved_emails").upsert(
-      { email, plan: "adicional_idiomas", sku: novo.sku, expires_at: agoraIso, idiomas_liberados: true, updated_at: agoraIso },
+      { email, plan: "adicional_idiomas", sku: novo.sku, expires_at: agoraIso, ...(legado ? { idiomas_liberados: true } : {}), updated_at: agoraIso },
       { onConflict: "email", ignoreDuplicates: true },
     );
     if (insErr) { console.error("Erro ao criar acesso do adicional:", insErr); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
-    const { error: updErr } = await supabase.from("approved_emails").update({ idiomas_liberados: true, updated_at: agoraIso }).eq("email", email);
-    if (updErr) { console.error("Erro ao liberar idiomas:", updErr); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
-    console.log(`Adicional de idiomas liberado: ${email}`);
-    return { resposta: json({ success: true, action: "languages_unlocked", email }), aplicado: true };
+    if (legado) {
+      const { error: updErr } = await supabase.from("approved_emails").update({ idiomas_liberados: true, updated_at: agoraIso }).eq("email", email);
+      if (updErr) { console.error("Erro ao liberar idiomas:", updErr); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
+    }
+    // Nada mais foi gravado: se falhar, 500 e a KawaiPay tenta de novo (a reserva do aviso é desfeita).
+    if (avulsos.length && !(await mexerIdiomas(supabase, email, avulsos, "adicionar", compra.periodo.pedidoId))) {
+      return naoAplicado(json({ error: "Erro ao liberar idiomas" }, 500));
+    }
+    console.log(`Adicional de idiomas liberado: ${mascararEmail(email)}`);
+    return { resposta: json({ success: true, action: "languages_unlocked", email, idiomas: avulsos.flatMap((a) => a.idiomas) }), aplicado: true };
   }
 
   const registro = {
@@ -198,6 +236,9 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   const { error } = await supabase.from("approved_emails").upsert(registro, { onConflict: "email" });
   if (error) { console.error("Erro ao salvar acesso:", error); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
   if (compra.periodo.assinaturaId) await marcarStatus(supabase, email, "ativa");
+  // Bump de idioma no mesmo pedido da assinatura. O plano já foi gravado: se só os idiomas falharem, fica no log
+  // (devolver 500 faria a KawaiPay reenviar e a validade seria estendida de novo).
+  if (avulsos.length) await mexerIdiomas(supabase, email, avulsos, "adicionar", compra.periodo.pedidoId);
 
   // Um SKU pode liberar também um produto da Livraria (acesso ao produto, em todos os idiomas).
   for (const sku of candidatos) {

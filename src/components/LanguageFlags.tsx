@@ -5,7 +5,8 @@ import { ToastAction } from "@/components/ui/toast";
 import { toast } from "@/hooks/use-toast";
 import { Flag } from "@/components/flags/Flag";
 import { setLanguageManually } from "@/i18n";
-import { APP_LANGUAGES, getPlanoAtual, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
+import { APP_LANGUAGES, getPlanoAtual, idiomaAVenda, idiomasLiberados, matchAppLanguage, usePlanoAtual } from "@/i18n/app-languages";
+import { abrirLiberarIdioma } from "@/lib/liberar-idioma";
 import type { AppLanguage } from "@/i18n/geo-language";
 import { UPGRADE_IDIOMAS_URL } from "@/lib/planos";
 import "./LanguageFlags.css";
@@ -45,6 +46,8 @@ const FlagList = ({ current, layout, onPick, onLocked }: FlagListProps) => {
         const ativo = lang.code === current;
         // Trava por plano: idioma fora de `idiomasLiberados()` fica apagado; tocar abre o aviso do adicional (ver app-languages.ts).
         const bloqueado = !liberados.includes(lang.code);
+        // Idioma à venda (plano brasileiro) abre a janela de compra: é acionável, então sem aria-disabled.
+        const aVenda = bloqueado && idiomaAVenda(lang.code, plano);
         return (
           <li key={lang.code}>
             <button
@@ -53,7 +56,8 @@ const FlagList = ({ current, layout, onPick, onLocked }: FlagListProps) => {
               aria-label={bloqueado ? `${lang.name} · ${t("languages.lockedTitle")}` : lang.name}
               title={bloqueado ? `${lang.name} · ${t("languages.lockedTitle")}` : lang.name}
               aria-pressed={ativo}
-              aria-disabled={bloqueado || undefined}
+              aria-disabled={(bloqueado && !aVenda) || undefined}
+              aria-haspopup={aVenda ? "dialog" : undefined}
               data-locked={bloqueado || undefined}
               className={`lang-flag-btn${ativo ? " is-active" : ""}${bloqueado ? " is-locked" : ""}`}
               onClick={() => (bloqueado ? onLocked(lang.code) : onPick(lang.code))}
@@ -82,8 +86,13 @@ export const LanguageFlags = ({ variant = "bar", className = "" }: LanguageFlags
     setOpen(false);
   };
 
-  // Aviso curto do adicional de idiomas, com o link de ativar (placeholder em lib/planos.ts).
+  // Plano brasileiro: abre "Liberar este idioma" (checkout do idioma ou de todos os 6). Senão, o aviso curto.
   const locked = (code: AppLanguage) => {
+    if (idiomaAVenda(code)) {
+      setOpen(false);
+      abrirLiberarIdioma(code);
+      return;
+    }
     const name = APP_LANGUAGES.find((lang) => lang.code === code)?.name ?? code;
     // Plano internacional: o pt-BR é do plano brasileiro (em reais); sem link para o adicional do Brasil.
     const intl = getPlanoAtual()?.plan?.startsWith("intl_") === true;

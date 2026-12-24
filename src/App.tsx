@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
+import { LiberarIdiomaDialog } from "@/components/LiberarIdiomaDialog";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { FontSizeProvider } from "@/hooks/use-font-size";
@@ -99,6 +100,7 @@ const App = () => (
           <TooltipProvider>
             <Toaster />
             <Sonner />
+            <LiberarIdiomaDialog />
             <BrowserRouter>
               <ProtectedRoutes />
             </BrowserRouter>

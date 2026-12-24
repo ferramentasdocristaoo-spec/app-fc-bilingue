@@ -64,13 +64,15 @@ async function acessosDe(sb: SupabaseClient, emails: string[]): Promise<Map<stri
   for (let i = 0; i < emails.length; i += 200) {
     const lote = emails.slice(i, i + 200);
     let { data, error }: { data: Record<string, unknown>[] | null; error: { code?: string } | null } = await sb.from("approved_emails")
-      .select("email, plan, bloqueado, expires_at, idiomas_liberados").in("email", lote);
-    // Produção ainda sem a migração 20261114010000 (coluna idiomas_liberados): lê sem ela (= false).
+      .select("email, plan, bloqueado, expires_at, idiomas_liberados, idiomas_extras").in("email", lote);
+    // Banco sem o SQL 20261224020000 (idiomas_extras): lê sem ela; sem a 20261114010000 (idiomas_liberados), sem as duas.
+    if (error?.code === "42703") ({ data, error } = await sb.from("approved_emails").select("email, plan, bloqueado, expires_at, idiomas_liberados").in("email", lote));
     if (error?.code === "42703") ({ data, error } = await sb.from("approved_emails").select("email, plan, bloqueado, expires_at").in("email", lote));
     if (error) throw new Error(`acessos_${error.code ?? "erro"}`);
     for (const a of data ?? []) {
       mapa.set(String(a.email).toLowerCase(), {
         plan: (a.plan as string | null) ?? null, bloqueado: a.bloqueado === true, expires_at: (a.expires_at as string | null) ?? null, idiomas_liberados: a.idiomas_liberados === true,
+        idiomas_extras: Array.isArray(a.idiomas_extras) ? (a.idiomas_extras as string[]) : [],
       });
     }
   }
