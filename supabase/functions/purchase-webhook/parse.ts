@@ -5,7 +5,7 @@
 // product_id, product_sku, status, … } }], order_bumps: [{ product_id, product_sku, … }], upsells: [...] }.
 // Formatos antigos (Hotmart, Kiwify, Eduzz, campo direto) continuam aceitos como "liberar".
 
-export type Acao = "liberar" | "bloquear" | "manter" | "ignorar";
+export type Acao = "liberar" | "bloquear" | "manter" | "suspender" | "reativar" | "ignorar";
 
 export interface ItemCompra {
   /** Identificadores possíveis do produto: o sku_plans.sku pode ser o SKU ou o id da KawaiPay. */
@@ -48,6 +48,13 @@ const BLOQUEIAM = new Set(["reembolso", "chargeback", "estorno"]);
  * assinatura_renovada e estende. Só ficam registrados em approved_emails.assinatura_status.
  */
 const MANTEM = new Set(["assinatura_cancelada", "assinatura_atrasada"]);
+/**
+ * Modelo da KawaiPay (24/12/2026): Pix/boleto vencido há 3 dias sem pagamento → assinatura_suspensa (trava o
+ * acesso, nada é apagado nem cancelado); pagou depois → assinatura_reativada (destrava; a renovação chega junto
+ * como assinatura_renovada e estende a validade). Cartão não passa por suspensão.
+ */
+const SUSPENDE = "assinatura_suspensa";
+const REATIVA = "assinatura_reativada";
 /** Status de pedido que valem como aprovado quando o evento não vem nomeado. */
 const STATUS_APROVADO = new Set(["paid", "approved", "aprovado", "pago", "completed"]);
 const STATUS_REEMBOLSO = new Set(["refunded", "reembolsado", "chargeback", "charged_back"]);
@@ -70,6 +77,8 @@ function acaoDoEvento(evento: string, status: string): Acao {
   if (LIBERAM.has(evento)) return "liberar";
   if (BLOQUEIAM.has(evento) || evento.includes("reembols") || evento.includes("chargeback")) return "bloquear";
   if (MANTEM.has(evento)) return "manter";
+  if (evento === SUSPENDE) return "suspender";
+  if (evento === REATIVA) return "reativar";
   if (evento) return "ignorar"; // compra_recusada, pix_gerado, carrinho_abandonado…
   const s = status.toLowerCase();
   if (STATUS_APROVADO.has(s)) return "liberar";

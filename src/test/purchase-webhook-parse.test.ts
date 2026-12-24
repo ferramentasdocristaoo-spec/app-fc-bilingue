@@ -310,3 +310,13 @@ describe("autenticidade do aviso (Authorization: Bearer <token do webhook KawaiP
     expect(iguaisTempoConstante("", "")).toBe(true);
   });
 });
+
+describe("purchase-webhook · suspensão e reativação (KawaiPay 24/12)", () => {
+  it("assinatura_suspensa → suspender; assinatura_reativada → reativar", () => {
+    expect(lerCompra(kawaipay("assinatura_suspensa", {}, { product_sku: "KS10594" })).acao).toBe("suspender");
+    expect(lerCompra(kawaipay("assinatura_reativada", {}, { product_sku: "KS10594" })).acao).toBe("reativar");
+  });
+  it("atrasada continua só marcando (sem travar)", () => {
+    expect(lerCompra(kawaipay("assinatura_atrasada", {}, { product_sku: "KS10594" })).acao).toBe("manter");
+  });
+});

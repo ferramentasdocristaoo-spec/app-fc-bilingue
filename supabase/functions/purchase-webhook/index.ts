@@ -114,7 +114,7 @@ async function marcarStatus(supabase: Supa, email: string, status: string) {
 async function processar(supabase: Supa, compra: CompraLida, email: string, planos: PlanoSku[], candidatos: string[]): Promise<Resultado> {
   const { data: atualRow, error: atualErr } = await supabase
     .from("approved_emails")
-    .select("id, plan, expires_at, idiomas_liberados, bloqueado")
+    .select("id, plan, expires_at, idiomas_liberados, bloqueado, assinatura_status")
     .eq("email", email)
     .maybeSingle();
   if (atualErr) { console.error("Erro ao ler approved_emails:", atualErr); return naoAplicado(json({ error: "Erro ao ler acesso" }, 500)); }
@@ -130,6 +130,22 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     await marcarStatus(supabase, email, status);
     console.log(`Assinatura ${status}: ${email} — acesso mantido até ${atual.expires_at ?? "sem validade"}`);
     return { resposta: json({ success: true, action: "kept_until_expiry", status, email, expires_at: atual.expires_at }), aplicado: true };
+  }
+
+  if (compra.acao === "suspender" || compra.acao === "reativar") {
+    if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
+    if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
+    if (compra.acao === "reativar" && atualRow?.assinatura_status !== "suspensa") {
+      // Só destrava quem foi travado pela suspensão (nunca quem foi bloqueado por reembolso/chargeback).
+      await marcarStatus(supabase, email, "ativa");
+      return { resposta: json({ success: true, action: "status_only", status: "ativa", email }), aplicado: true };
+    }
+    const suspender = compra.acao === "suspender";
+    const { error } = await supabase.from("approved_emails").update({ bloqueado: suspender, updated_at: new Date().toISOString() }).eq("id", atual.id);
+    if (error) { console.error("Erro ao suspender/reativar:", error); return naoAplicado(json({ error: "Erro ao atualizar acesso" }, 500)); }
+    await marcarStatus(supabase, email, suspender ? "suspensa" : "ativa");
+    console.log(`Assinatura ${suspender ? "suspensa (acesso travado, dados mantidos)" : "reativada (acesso destravado)"}: ${email}`);
+    return { resposta: json({ success: true, action: suspender ? "suspended" : "reactivated", email }), aplicado: true };
   }
 
   if (compra.acao === "bloquear") {
