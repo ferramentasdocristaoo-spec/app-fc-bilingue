@@ -53,8 +53,8 @@ const FlagList = ({ current, layout, onPick, onLocked }: FlagListProps) => {
             <button
               type="button"
               lang={lang.code}
-              aria-label={bloqueado ? `${lang.name} · ${t("languages.lockedTitle")}` : lang.name}
-              title={bloqueado ? `${lang.name} · ${t("languages.lockedTitle")}` : lang.name}
+              aria-label={aVenda ? `${lang.name} · ${t("languages.unlockShort")}` : bloqueado ? `${lang.name} · ${t("languages.lockedTitle")}` : lang.name}
+              title={aVenda ? `${lang.name} · ${t("languages.unlockShort")}` : bloqueado ? `${lang.name} · ${t("languages.lockedTitle")}` : lang.name}
               aria-pressed={ativo}
               aria-disabled={(bloqueado && !aVenda) || undefined}
               aria-haspopup={aVenda ? "dialog" : undefined}

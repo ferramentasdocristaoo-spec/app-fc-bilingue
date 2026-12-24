@@ -1,7 +1,9 @@
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Flag } from "@/components/flags/Flag";
 import { AUTH_KEY } from "@/hooks/use-auth";
+import { idiomaLiberado, usePlanoAtual } from "@/i18n/app-languages";
 import { fecharLiberarIdioma, marcarCheckoutIdiomaAberto, nomeDoIdioma, useLiberarIdioma } from "@/lib/liberar-idioma";
 import { CHECKOUT_TODOS_IDIOMAS, PRECO_IDIOMA, PRECO_TODOS_IDIOMAS, checkoutIdiomaUrl, comEmail } from "@/lib/planos";
 import "./LiberarIdiomaDialog.css";
@@ -18,7 +20,11 @@ function emailDaConta(): string | null {
  */
 export const LiberarIdiomaDialog = () => {
   const { t, i18n } = useTranslation();
-  const code = useLiberarIdioma();
+  const pedido = useLiberarIdioma();
+  const plano = usePlanoAtual();
+  // Comprou e voltou: o login conferiu o plano e o idioma já está liberado — a janela some (sem convite a pagar 2x).
+  const code = pedido && !idiomaLiberado(pedido, plano) ? pedido : null;
+  useEffect(() => { if (pedido && !code) fecharLiberarIdioma(); }, [pedido, code]);
   const tela = i18n.resolvedLanguage || i18n.language || "pt-BR";
   const umIdioma = code ? checkoutIdiomaUrl(code, emailDaConta()) : null;
   const nome = code ? nomeDoIdioma(code, tela, true) : "";

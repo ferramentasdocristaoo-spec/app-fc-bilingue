@@ -19,8 +19,8 @@
 --      na própria linha (sem ler-e-regravar: aviso do bump e do plano chegam juntos);
 --   5) gatilho: conta apagada (limpeza) leva junto os registros de idiomas;
 --   6) app_access_info devolve idiomas_extras;
---   7) os 7 produtos no sku_plans, pelo SKU E pelo id (uuid) da KawaiPay (conferidos no banco da
---      KawaiPay em 24/12/2026, pasta "FC- Assinaturas BR").
+--   7) os 7 produtos ficam em supabase/sql/2026-12-24-idiomas-produtos.sql, que roda DEPOIS de publicar a
+--      função nova: o webhook antigo trata qualquer SKU com months = 0 como o adicional antigo (liberaria os 7).
 -- Não mexe em nenhum cadastro existente (só colunas novas com padrão).
 -- =============================================================================================
 
@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS public.idiomas_compras (
 );
 -- Só o webhook (service role) lê e escreve; sem política pública.
 ALTER TABLE public.idiomas_compras ENABLE ROW LEVEL SECURITY;
+-- O Supabase dá privilégios padrão a anon/authenticated em tabela nova (inclusive TRUNCATE, que o RLS não cobre).
+REVOKE ALL ON public.idiomas_compras FROM anon, authenticated;
 
 -- 4) Soma/tira idiomas. Só aceita en, es, fr, de, it, pt-PT.
 CREATE OR REPLACE FUNCTION public.fc_idiomas_adicionar(_email text, _produto text, _idiomas text[], _pedido text DEFAULT NULL)
@@ -59,6 +61,8 @@ BEGIN
   IF v_email = '' OR coalesce(_produto, '') = '' OR cardinality(v_novos) = 0 THEN
     RETURN NULL;
   END IF;
+  -- Uma mudança de idiomas por conta de cada vez (compra e reembolso ao mesmo tempo).
+  PERFORM 1 FROM public.approved_emails WHERE email = v_email FOR UPDATE;
   INSERT INTO public.idiomas_compras (email, produto, idiomas, pedido)
   VALUES (v_email, _produto, v_novos, _pedido)
   ON CONFLICT (email, produto) DO UPDATE
@@ -87,6 +91,7 @@ BEGIN
   IF v_email = '' OR coalesce(_produto, '') = '' THEN
     RETURN NULL;
   END IF;
+  PERFORM 1 FROM public.approved_emails WHERE email = v_email FOR UPDATE;
   -- Idiomas deste produto: o que foi registrado na compra (ou, sem registro, o que o aviso mandou).
   DELETE FROM public.idiomas_compras WHERE email = v_email AND produto = _produto RETURNING idiomas INTO v_tirar;
   v_tirar := ARRAY(SELECT DISTINCT x FROM unnest(coalesce(v_tirar, '{}') || coalesce(_idiomas, '{}')) x);
@@ -107,7 +112,7 @@ REVOKE ALL ON FUNCTION public.fc_idiomas_remover(text, text, text[]) FROM public
 GRANT EXECUTE ON FUNCTION public.fc_idiomas_adicionar(text, text, text[], text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fc_idiomas_remover(text, text, text[]) TO service_role;
 
--- 5) Conta apagada (limpeza de 30 dias) leva junto as compras de idioma.
+-- 5) Conta apagada (limpeza de 30 dias) leva junto as compras de idioma; e-mail trocado no Admin leva junto também.
 CREATE OR REPLACE FUNCTION public.fc_idiomas_apagar_conta()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -118,6 +123,24 @@ BEGIN
   RETURN OLD;
 END;
 $$;
+CREATE OR REPLACE FUNCTION public.fc_idiomas_trocar_email()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF lower(trim(NEW.email)) IS DISTINCT FROM lower(trim(OLD.email)) THEN
+    DELETE FROM public.idiomas_compras c WHERE c.email = lower(trim(NEW.email))
+       AND EXISTS (SELECT 1 FROM public.idiomas_compras o WHERE o.email = lower(trim(OLD.email)) AND o.produto = c.produto);
+    UPDATE public.idiomas_compras SET email = lower(trim(NEW.email)) WHERE email = lower(trim(OLD.email));
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.fc_idiomas_trocar_email() FROM public, anon, authenticated;
+DROP TRIGGER IF EXISTS fc_idiomas_trocar_email ON public.approved_emails;
+CREATE TRIGGER fc_idiomas_trocar_email AFTER UPDATE OF email ON public.approved_emails
+  FOR EACH ROW EXECUTE FUNCTION public.fc_idiomas_trocar_email();
 REVOKE ALL ON FUNCTION public.fc_idiomas_apagar_conta() FROM public, anon, authenticated;
 DROP TRIGGER IF EXISTS fc_idiomas_apagar_conta ON public.approved_emails;
 CREATE TRIGGER fc_idiomas_apagar_conta AFTER DELETE ON public.approved_emails
@@ -147,37 +170,6 @@ $$;
 REVOKE ALL ON FUNCTION public.app_access_info(text) FROM public;
 GRANT EXECUTE ON FUNCTION public.app_access_info(text) TO anon, authenticated;
 
--- 7) Produtos de idioma (months = 0: não dão nem mexem na validade).
-CREATE TEMP TABLE _fc_idiomas (sku text, plan_name text, idiomas text[]) ON COMMIT DROP;
-INSERT INTO _fc_idiomas (sku, plan_name, idiomas) VALUES
-  ('KS10875', 'idiomas_todos', ARRAY['en', 'es', 'fr', 'de', 'it', 'pt-PT']), -- 10890 Todos os 6 idiomas R$ 99,90 · SKU
-  ('ca456fb8-bd0a-4f7a-ad40-3dc921f33d5d', 'idiomas_todos', ARRAY['en', 'es', 'fr', 'de', 'it', 'pt-PT']), -- 10890 · id
-  ('KS10876', 'idioma_en', ARRAY['en']), -- 10891 Inglês R$ 29,90 · SKU
-  ('2eea6e7e-b8fd-4907-8c8b-ef17f4f58a4b', 'idioma_en', ARRAY['en']), -- 10891 · id
-  ('KS10877', 'idioma_es', ARRAY['es']), -- 10892 Espanhol · SKU
-  ('bc1f41e0-41ff-4020-b0aa-c68098b2aa30', 'idioma_es', ARRAY['es']), -- 10892 · id
-  ('KS10878', 'idioma_fr', ARRAY['fr']), -- 10893 Francês · SKU
-  ('f5ef92cf-b7f3-4424-8a59-bf01175e3caa', 'idioma_fr', ARRAY['fr']), -- 10893 · id
-  ('KS10879', 'idioma_de', ARRAY['de']), -- 10894 Alemão · SKU
-  ('0e7d4ee6-d12b-4792-96b6-43e75b683cf5', 'idioma_de', ARRAY['de']), -- 10894 · id
-  ('KS10880', 'idioma_it', ARRAY['it']), -- 10895 Italiano · SKU
-  ('624fba76-b12f-4d74-a2ff-44a74c81ed68', 'idioma_it', ARRAY['it']), -- 10895 · id
-  ('KS10881', 'idioma_pt-PT', ARRAY['pt-PT']), -- 10896 Português de Portugal · SKU
-  ('c9e0c79c-7cfb-46c8-aabe-26d7423d3c7a', 'idioma_pt-PT', ARRAY['pt-PT']) -- 10896 · id
-;
-
-UPDATE public.sku_plans s
-   SET plan_name = n.plan_name, months = 0, unlocks_languages = false, idiomas = n.idiomas
-  FROM _fc_idiomas n
- WHERE s.sku = n.sku;
-
-INSERT INTO public.sku_plans (sku, plan_name, months, unlocks_languages, idiomas)
-SELECT n.sku, n.plan_name, 0, false, n.idiomas
-  FROM _fc_idiomas n
- WHERE NOT EXISTS (SELECT 1 FROM public.sku_plans s WHERE s.sku = n.sku);
-
 COMMIT;
 
--- Conferir (14 linhas, months 0):
--- SELECT sku, plan_name, months, idiomas FROM public.sku_plans WHERE idiomas IS NOT NULL ORDER BY plan_name, sku;
 -- SELECT column_name FROM information_schema.columns WHERE table_name = 'approved_emails' AND column_name = 'idiomas_extras';

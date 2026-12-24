@@ -173,14 +173,18 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
     if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
     // Reembolso só de idioma(s) avulso(s) / do adicional antigo: tira só os idiomas e mantém o plano.
-    const soAdicional = planos.every((p) => p.months === 0);
-    const avulsos = idiomasDaCompra(planos);
+    // Só o produto PRINCIPAL do aviso conta: o reembolso do pedido da assinatura pode listar o bump ainda pago
+    // (que não foi devolvido), e o do bump chega como pedido próprio, com o idioma como produto principal.
+    const doPrincipal = planos.filter((p) => !p.origem || p.origem === "principal");
+    if (doPrincipal.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
+    const soAdicional = doPrincipal.every((p) => p.months === 0);
+    const avulsos = idiomasDaCompra(doPrincipal);
     if (avulsos.length) {
       const ok = await mexerIdiomas(supabase, email, avulsos, "remover", null);
       if (!ok && soAdicional) return naoAplicado(json({ error: "Erro ao tirar idiomas" }, 500));
     }
     // idiomas_liberados (tudo liberado) só cai com o adicional ANTIGO (unlocks_languages), nunca por idioma avulso.
-    const legado = planos.some((p) => p.unlocks_languages);
+    const legado = doPrincipal.some((p) => p.unlocks_languages);
     const patch = soAdicional ? (legado ? { idiomas_liberados: false } : null) : { bloqueado: true };
     if (patch) {
       const { error } = await supabase.from("approved_emails").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", atual.id);

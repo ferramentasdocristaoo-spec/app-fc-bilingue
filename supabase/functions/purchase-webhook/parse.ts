@@ -223,6 +223,8 @@ export interface PlanoSku {
   valido_ate?: string | null;
   /** Plano do produto principal do pedido: é o nome que fica gravado (upsell/bump não troca o plano). */
   principal?: boolean;
+  /** De qual item do aviso veio (produto principal, bump ou upsell). */
+  origem?: ItemCompra["origem"];
 }
 
 const SUFIXO_MESES: Record<number, string> = { 1: "mensal", 3: "3m", 6: "6m", 12: "12m" };
@@ -246,7 +248,7 @@ export function planosComPeriodo(compra: Pick<CompraLida, "itens" | "periodo">, 
     if (doItem.length === 0) continue;
     const p = doItem.find((x) => x.months > 0) ?? doItem[0];
     doItem.forEach((x) => usados.add(x));
-    const out: PlanoSku = { ...p };
+    const out: PlanoSku = { ...p, origem: item.origem };
     if (item.origem === "principal" && p.months > 0) {
       out.principal = true;
       // intl e BR têm os 4 planos no mesmo produto: vale o período do evento.

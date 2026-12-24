@@ -74,6 +74,13 @@ describe("idiomas avulsos · purchase-webhook", () => {
     }
   });
 
+  it("reembolso do pedido da assinatura com o bump ainda pago na lista: o idioma não é do item principal", () => {
+    const { planos } = planosDo(aviso("reembolso", { product_sku: "KS10594", status: "refunded" }, [{ product_sku: "KS10876", status: "paid" }]));
+    expect(planos.map((p) => [p.plan_name, p.origem])).toEqual([["br_mensal", "principal"], ["idioma_en", "bump"]]);
+    // O index.ts só olha o principal no reembolso.
+    expect(idiomasDaCompra(planos.filter((p) => p.origem === "principal"))).toEqual([]);
+  });
+
   it("reembolso da assinatura: bloqueia a conta e não lista idioma para tirar", () => {
     const { planos } = planosDo(aviso("reembolso", { product_sku: "KS10594", status: "refunded" }));
     expect(planos.some((p) => p.months > 0)).toBe(true);

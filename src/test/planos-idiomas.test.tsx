@@ -108,7 +108,7 @@ describe("Trava de idiomas por plano (idiomasLiberados)", () => {
     expect(br).not.toHaveClass("is-locked");
     expect(br).toHaveAttribute("aria-pressed", "true");
 
-    const en = screen.getByRole("button", { name: "English · Idiomas adicionais" });
+    const en = screen.getByRole("button", { name: "English · Liberar" });
     expect(en).not.toHaveAttribute("aria-disabled"); // acionável: abre a janela de compra
     expect(en).toHaveAttribute("aria-haspopup", "dialog");
     fireEvent.click(en);
@@ -128,6 +128,16 @@ describe("Trava de idiomas por plano (idiomasLiberados)", () => {
     expect(localStorage.getItem(MANUAL_LANGUAGE_KEY)).toBeNull();
   });
 
+  it("janela aberta some quando o idioma passa a estar liberado (voltou do checkout)", async () => {
+    await i18n.changeLanguage("pt-BR");
+    setPlanoAtual({ plan: "br_mensal", idiomasLiberados: false });
+    render(<><LanguageFlags /><LiberarIdiomaDialog /></>);
+    fireEvent.click(screen.getByRole("button", { name: "English · Liberar" }));
+    await screen.findByTestId("liberar-idioma");
+    act(() => setPlanoAtual({ plan: "br_mensal", idiomasLiberados: false, idiomasExtras: ["en"] }));
+    await waitFor(() => expect(screen.queryByTestId("liberar-idioma")).toBeNull());
+  });
+
   it("cada idioma leva ao checkout do próprio produto (10891–10896)", async () => {
     await i18n.changeLanguage("pt-BR");
     setPlanoAtual({ plan: "br_3m", idiomasLiberados: false });
@@ -137,7 +147,7 @@ describe("Trava de idiomas por plano (idiomasLiberados)", () => {
       "Italiano": ["Liberar Italiano", "10895"], "Português (Portugal)": ["Liberar Português (Portugal)", "10896"],
     };
     for (const [bandeira, [titulo, id]] of Object.entries(esperado)) {
-      fireEvent.click(screen.getByRole("button", { name: `${bandeira} · Idiomas adicionais` }));
+      fireEvent.click(screen.getByRole("button", { name: `${bandeira} · Liberar` }));
       const janela = await screen.findByTestId("liberar-idioma");
       expect(within(janela).getByRole("heading", { name: titulo })).toBeInTheDocument();
       expect(within(janela).getByRole("link", { name: new RegExp(`^${titulo.replace(/[()]/g, "\\$&")}`) })).toHaveAttribute("href", `https://app.kawaipay.com/checkout/${id}`);

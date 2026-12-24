@@ -112,6 +112,31 @@ try {
       await ctx.close();
     }
   }
+  // Teste de aperto: tela em alemão (comprado) e letra maior, no celular.
+  extras = ["de"];
+  const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+  await ctx.addInitScript((email) => {
+    localStorage.setItem("fc-sermon-auth-email", email);
+    localStorage.setItem("fc-idioma-manual", "de");
+    localStorage.setItem("i18nextLng", "de");
+    localStorage.setItem("fc-sermon-theme", "dark");
+    localStorage.setItem("fc-push-convite", JSON.stringify({ adiado: 99, vezes: 99 }));
+    localStorage.setItem(`fc-tour-v1:${email}`, JSON.stringify({ como: "teste", em: new Date().toISOString() }));
+  }, EMAIL);
+  const page = await ctx.newPage();
+  await simular(page);
+  await page.goto(BASE + "/");
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem("fc-sermon-plano") || "{}").idiomasExtras || []).includes("de"));
+  await page.locator(".lang-current-btn").first().click();
+  await page.locator('.lang-flag-btn.is-locked[lang="it"]:visible').click();
+  await page.getByTestId("liberar-idioma").waitFor();
+  await page.waitForTimeout(250);
+  const m = await medir(page);
+  assert.equal(m.titulo, "Italienisch freischalten");
+  assert.ok(m.menorLetra >= 17 && m.menorToque >= 48 && m.dentro, JSON.stringify(m));
+  ok(`alemão: janela "${m.titulo}" cabe na tela (letra ≥ ${m.menorLetra}px, toque ≥ ${m.menorToque}px)`);
+  await page.screenshot({ path: path.join(PRINTS, "celular-alemao-liberar.png") });
+  await ctx.close();
 } finally {
   await browser.close();
 }

@@ -12,6 +12,7 @@ const raiz = path.resolve(__dirname, "../..");
 const ler = (f: string) => readFileSync(path.join(raiz, "supabase/migrations", f), "utf8");
 const planos1411 = ler("20261114010000_sku_plans_e_idiomas.sql");
 const idiomas = ler("20261224020000_idiomas_extras.sql");
+const produtos = readFileSync(path.join(raiz, "supabase/sql/2026-12-24-idiomas-produtos.sql"), "utf8");
 
 // Produção: approved_emails e sku_plans foram criadas fora das migrations (sku_plans sem chave única garantida).
 const BASE = `
@@ -46,6 +47,10 @@ beforeAll(async () => {
   await db.exec(planos1411);
   await db.exec(idiomas);
   await db.exec(idiomas); // idempotente: rodar de novo não pode falhar
+  // A migração sozinha não cadastra os produtos (o webhook antigo liberaria os 7 com months = 0).
+  expect(await umValor<number>("SELECT count(*)::int AS v FROM public.sku_plans WHERE idiomas IS NOT NULL")).toBe(0);
+  await db.exec(produtos);
+  await db.exec(produtos);
 }, 60_000);
 
 describe("SQL idiomas avulsos", () => {
@@ -100,6 +105,15 @@ describe("SQL idiomas avulsos", () => {
     expect(await umValor<number>("SELECT count(*)::int AS v FROM public.idiomas_compras WHERE email = 'joao@fc.test'")).toBe(0);
     await db.exec("INSERT INTO public.approved_emails (email, plan) VALUES ('joao@fc.test', 'br_mensal')");
     expect(await extras("joao@fc.test")).toEqual([]);
+  });
+
+  it("e-mail trocado no Admin leva junto as compras de idioma (o reembolso depois acha a compra)", async () => {
+    await db.exec("INSERT INTO public.approved_emails (email, plan) VALUES ('troca@fc.test', 'br_mensal')");
+    await adicionar("troca@fc.test", "idioma_it", ["it"]);
+    await db.exec("UPDATE public.approved_emails SET email = 'novo@fc.test' WHERE email = 'troca@fc.test'");
+    expect(await umValor<number>("SELECT count(*)::int AS v FROM public.idiomas_compras WHERE email = 'troca@fc.test'")).toBe(0);
+    expect(await extras("novo@fc.test")).toEqual(["it"]);
+    expect(await remover("novo@fc.test", "idioma_it", [])).toEqual([]);
   });
 
   it("só o service role chama as funções de idioma; o app (anon/authenticated) só lê o próprio status", async () => {
