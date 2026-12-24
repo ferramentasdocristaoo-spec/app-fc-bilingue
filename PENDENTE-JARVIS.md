@@ -1,6 +1,11 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
 
+## 2026-12-24 · Revisão do ramo limpeza-avisos (Jafé) — corrigido, nada publicado
+
+Commit `3907cf7` neste ramo: e-mail suspensa/atrasada usa o `payment_url` da KawaiPay (sem ele, WhatsApp; nunca o checkout, que abriria 2ª assinatura); renovação Pix/boleto do Asaas (chega como `compra_aprovada` com `sale_type: renewal`) manda renovação/reativada em vez de boas-vindas; suspensão/reativação fora de ordem não trava reembolso nem quem já estava bloqueado, suspensão velha não trava quem pagou, atrasada não sobrescreve "suspensa". vitest 457/457, build ok, deno check ok. Sessão no Obsidian: `2026-12-24 Revisão limpeza e avisos`.
+**Antes de LIGAR a limpeza (decisão do dono):** (1) avisos 15/7/1 de quem está suspenso ainda vão ao checkout (2ª assinatura); (2) aviso final com status `falhou` conta como avisado; (3) conferir a simulação contra a KawaiPay (pagante com webhook recusado pode entrar na lista); (4) apagar não cancela a assinatura suspensa na KawaiPay.
+
 ## 2026-12-24 · Limpeza de quem não renovou + avisos 15/7/1 + e-mails suspensa/reativada (Noé) — PRONTO, nada publicado nem ligado
 
 Ramo `limpeza-avisos` (worktree `wt-email`), sobre `email-resend` 7314ab7 (produção). Sessão no Obsidian: `2026-12-24 Limpeza de quem não renovou e avisos`. Prévia: palco `fc-avisos-exclusao-2026-12-24`.
