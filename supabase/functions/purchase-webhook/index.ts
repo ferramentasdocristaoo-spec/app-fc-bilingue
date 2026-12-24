@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { aplicarPlanos, autorizarAviso, chaveDoEvento, lerCompra, planosComPeriodo, type CompraLida, type EstadoAcesso, type PlanoSku } from "./parse.ts";
-import { emailDaVenda } from "./email-venda.ts";
+import { emailDaVenda, type EstadoGravado } from "./email-venda.ts";
 import { lerConfig } from "../_shared/email/fila.ts";
 import { mascararEmail } from "../_shared/email/status.ts";
 
@@ -87,7 +87,7 @@ Deno.serve(async (req) => {
     }
     if (res.aplicado) {
       // Segundo plano: a KawaiPay recebe a resposta sem esperar o Resend.
-      const envio = emailDaVenda(supabase, lerConfig((k) => Deno.env.get(k)), compra, raw, planos);
+      const envio = emailDaVenda(supabase, lerConfig((k) => Deno.env.get(k)), compra, raw, planos, res.estado);
       // deno-lint-ignore no-explicit-any
       const rt = (globalThis as any).EdgeRuntime;
       if (rt?.waitUntil) rt.waitUntil(envio); else await envio;
@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
 // Sem tipos gerados do banco aqui: cliente "solto", como já era no código inline.
 // deno-lint-ignore no-explicit-any
 type Supa = any;
-type Resultado = { resposta: Response; aplicado: boolean };
+type Resultado = { resposta: Response; aplicado: boolean; estado?: EstadoGravado };
 const naoAplicado = (resposta: Response): Resultado => ({ resposta, aplicado: false });
 
 /** Status informativo da assinatura. Em separado e sem derrubar nada: a coluna vem do SQL de 22/12. */
@@ -114,7 +114,7 @@ async function marcarStatus(supabase: Supa, email: string, status: string) {
 async function processar(supabase: Supa, compra: CompraLida, email: string, planos: PlanoSku[], candidatos: string[]): Promise<Resultado> {
   const { data: atualRow, error: atualErr } = await supabase
     .from("approved_emails")
-    .select("id, plan, expires_at, idiomas_liberados, bloqueado, assinatura_status")
+    .select("id, plan, sku, expires_at, idiomas_liberados, bloqueado, assinatura_status")
     .eq("email", email)
     .maybeSingle();
   if (atualErr) { console.error("Erro ao ler approved_emails:", atualErr); return naoAplicado(json({ error: "Erro ao ler acesso" }, 500)); }
@@ -129,7 +129,7 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     const status = compra.evento === "assinatura_cancelada" ? "cancelada" : "atrasada";
     await marcarStatus(supabase, email, status);
     console.log(`Assinatura ${status}: ${email} — acesso mantido até ${atual.expires_at ?? "sem validade"}`);
-    return { resposta: json({ success: true, action: "kept_until_expiry", status, email, expires_at: atual.expires_at }), aplicado: true };
+    return { resposta: json({ success: true, action: "kept_until_expiry", status, email, expires_at: atual.expires_at }), aplicado: true, estado: { statusAntes: atualRow?.assinatura_status ?? null, expiresAt: atual.expires_at, sku: atualRow?.sku ?? null } };
   }
 
   if (compra.acao === "suspender" || compra.acao === "reativar") {
@@ -145,7 +145,11 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     if (error) { console.error("Erro ao suspender/reativar:", error); return naoAplicado(json({ error: "Erro ao atualizar acesso" }, 500)); }
     await marcarStatus(supabase, email, suspender ? "suspensa" : "ativa");
     console.log(`Assinatura ${suspender ? "suspensa (acesso travado, dados mantidos)" : "reativada (acesso destravado)"}: ${email}`);
-    return { resposta: json({ success: true, action: suspender ? "suspended" : "reactivated", email }), aplicado: true };
+    return {
+      resposta: json({ success: true, action: suspender ? "suspended" : "reactivated", email }), aplicado: true,
+      // E-mail de suspensa só na primeira vez que trava (aviso repetido de outra cobrança não manda de novo).
+      estado: { statusAntes: atualRow?.assinatura_status ?? null, expiresAt: atual.expires_at, sku: atualRow?.sku ?? null, mudouAcesso: suspender ? atualRow?.assinatura_status !== "suspensa" : true },
+    };
   }
 
   if (compra.acao === "bloquear") {
@@ -210,5 +214,8 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   }
 
   console.log(`Acesso liberado: ${email} | plano: ${registro.plan} | validade: ${registro.expires_at} | idiomas: ${novo.idiomas_liberados}`);
-  return { resposta: json({ success: true, email, plan: registro.plan, expires_at: registro.expires_at, idiomas_liberados: novo.idiomas_liberados }), aplicado: true };
+  return {
+    resposta: json({ success: true, email, plan: registro.plan, expires_at: registro.expires_at, idiomas_liberados: novo.idiomas_liberados }), aplicado: true,
+    estado: { statusAntes: atualRow?.assinatura_status ?? null, expiresAt: registro.expires_at, sku: registro.sku ?? null },
+  };
 }

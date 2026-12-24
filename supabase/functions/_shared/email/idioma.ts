@@ -89,3 +89,16 @@ export function idiomaDaVenda(raw: unknown, planName: string | null | undefined)
   if (moeda === "BRL") return "pt-BR";
   return "en";
 }
+
+/**
+ * Valor e data do pagamento que vieram no aviso (24/12/2026): amount (na moeda do produto; a KawaiPay não manda
+ * a moeda, ela vem do SKU) e event_time (ISO). Valor ausente ou zero = null (o e-mail não mostra a linha).
+ */
+export function pagamentoDoAviso(raw: unknown): { valor: number | null; pagoEm: string | null } {
+  const d = dadosDoAviso(raw);
+  const n = Number(d.amount ?? d.valor ?? d.total);
+  const valor = Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+  const t = str(d.event_time) || str(d.paid_at) || str(d.approved_at);
+  const pagoEm = t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : null;
+  return { valor, pagoEm };
+}

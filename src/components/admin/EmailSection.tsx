@@ -6,9 +6,10 @@ import { AlertTriangle, Check, CheckCheck, Clock, Eye, Loader2, Mail, PenLine, R
 import { Esqueleto, Kpi, Vazio, fmt, quando } from "./admin-ui";
 import { ERRO_ENVIO, nomeEvento, ORIGEM_ROTULO, tiqueDoStatus } from "./email-status";
 import {
-  IDIOMAS_EMAIL, LIMITES_MODELO, MODELOS, montarEmail, NOME_IDIOMA_EMAIL, NOME_MODELO, conteudoLivre, padrao,
-  type IdiomaEmail, type Modelo, type ModeloAuto, type TextoModelo,
+  IDIOMAS_EMAIL, LIMITES_MODELO, MODELOS, MODELOS_VENDA, montarEmail, NOME_IDIOMA_EMAIL, NOME_MODELO, QUANDO_MODELO, conteudoLivre, padrao,
+  type ConteudoEnvio, type IdiomaEmail, type Modelo, type ModeloAuto, type TextoModelo,
 } from "../../../supabase/functions/_shared/email/modelos";
+import { exemploDados } from "./email-exemplo";
 import { COTA, nivelCota } from "../../../supabase/functions/_shared/email/status";
 import { MOTIVOS_MANUAIS } from "../../../supabase/functions/_shared/email/motivos";
 import "./EmailSection.css";
@@ -33,6 +34,7 @@ type Status = {
   configurado: boolean; webhook: boolean; remetente: string; responderPara: string; appUrl: string;
   cota: { dia: number; mes: number; limiteDia: number; limiteMes: number }; fila: number; falhas7d: number;
   automaticos: Record<ModeloAuto, boolean>;
+  limpeza?: { apagar: boolean; avisos: boolean; dias: number } | null;
 };
 type Evento = { id: number; tipo: string; ocorreu_em: string; registrado_em: string; origem: string; detalhe: Record<string, unknown> | null };
 type Endereco = { spam: boolean; spamEm: string | null; devolvido: boolean; devolvidoEm: string | null };
@@ -218,7 +220,7 @@ const EmailSection = ({ creds, onUnauthorized }: Props) => {
 
   const conteudoEscrito: TextoModelo = tipo === "livre" ? conteudoLivre(assunto.trim(), texto.trim(), comBotao, idioma) : textoModelo(tipo, idioma);
   const appUrl = status?.appUrl ?? "https://app.ferramentadocristao.com";
-  const previaEscrita = useMemo(() => montarEmail(conteudoEscrito, idioma, {
+  const previaEscrita = useMemo(() => montarEmail(tipo === "livre" ? conteudoEscrito : { ...conteudoEscrito, ...exemploDados(tipo, idioma) } as ConteudoEnvio, idioma, {
     nome: nome.trim() || null, email: paraLimpo || "email@exemplo.com", link: appUrl, suporteEmail: status?.responderPara, manual: true,
   }), [conteudoEscrito, idioma, nome, paraLimpo, appUrl, status?.responderPara]);
 
@@ -251,7 +253,7 @@ const EmailSection = ({ creds, onUnauthorized }: Props) => {
   const [salvando, setSalvando] = useState(false);
   const mAtual = modelos?.find((x) => x.modelo === mModelo && x.idioma === mIdioma);
   useEffect(() => { setMTexto(textoModelo(mModelo, mIdioma)); }, [mModelo, mIdioma, textoModelo]);
-  const previaModelo = useMemo(() => montarEmail(mTexto, mIdioma, { nome: "Maria", email: "maria@exemplo.com", link: appUrl, suporteEmail: status?.responderPara }), [mTexto, mIdioma, appUrl, status?.responderPara]);
+  const previaModelo = useMemo(() => montarEmail({ ...mTexto, ...exemploDados(mModelo, mIdioma) } as ConteudoEnvio, mIdioma, { nome: "Maria", email: "maria@exemplo.com", link: appUrl, suporteEmail: status?.responderPara }), [mTexto, mModelo, mIdioma, appUrl, status?.responderPara]);
 
   const salvarModelo = async (restaurar = false) => {
     setSalvando(true);
@@ -439,13 +441,18 @@ const EmailSection = ({ creds, onUnauthorized }: Props) => {
         <section className="adm-mail-grade" aria-label="Modelos de e-mail">
           <div className="adm-card adm-mail-form">
             <p className="adm-sec" style={{ marginTop: 0 }}>Envio automático da venda</p>
-            {MODELOS.map((m) => (
+            {MODELOS_VENDA.map((m) => (
               <label key={m} className="adm-mail-check">
                 <input type="checkbox" checked={!!status?.automaticos?.[m]} disabled={!status} onChange={(e) => void alternarAutomatico(m, e.target.checked)} />
-                {NOME_MODELO[m]}{m === "boas_vindas" ? " (compra aprovada)" : m === "renovacao" ? " (assinatura renovada)" : " (assinatura cancelada)"}
+                {NOME_MODELO[m]} ({QUANDO_MODELO[m]})
               </label>
             ))}
             <p className="adm-mail-nota">O idioma sai pelo plano e pelo país da compra. Se o e-mail falhar, o acesso continua liberado e o e-mail tenta de novo sozinho.</p>
+            <p className="adm-mail-nota">
+              Avisos antes da exclusão (15, 7 e 1 dia): {status?.limpeza ? (status.limpeza.avisos ? "ligados" : "desligados") : "—"}.
+              Exclusão de quem não renovou ({status?.limpeza?.dias ?? 30} dias após vencer): {status?.limpeza ? (status.limpeza.apagar ? "ligada" : "desligada (só simulação)") : "—"}.
+              Ligar só com o ok do dono.
+            </p>
             <hr className="adm-mail-hr" />
             <div className="adm-mail-duas">
               <div>

@@ -19,6 +19,7 @@ export function tiqueDoStatus(status: string | null | undefined): Tique {
     case "devolvido": return { tipo: "alerta", grave: false, rotulo: "Não entregue" };
     case "spam": return { tipo: "alerta", grave: true, rotulo: "Marcado como spam" };
     case "falhou": return { tipo: "alerta", grave: false, rotulo: "Falhou" };
+    case "cancelado": return { tipo: "fila", rotulo: "Cancelado (não precisou sair: a pessoa renovou)" };
     default: return { tipo: "fila", rotulo: String(status ?? "—") };
   }
 }
@@ -29,7 +30,7 @@ export const NOME_EVENTO: Record<string, string> = {
   falha_envio: "Falha ao enviar", sent: "Enviado pelo Resend", delivered: "Entregue na caixa do destinatário",
   delivery_delayed: "Entrega atrasada", opened: "Aberto", clicked: "Clicou no link", bounced: "Não entregue (devolvido)",
   complained: "Marcado como spam pelo destinatário", failed: "Falhou no Resend", suppressed: "Bloqueado pelo Resend (endereço suprimido)",
-  canceled: "Cancelado", scheduled: "Agendado",
+  canceled: "Cancelado", scheduled: "Agendado", cancelado: "Cancelado antes de sair (a pessoa renovou ou o aviso foi desligado)",
   consulta_entregue: "Entregue (visto na consulta ao Resend)", consulta_aberto: "Aberto (visto na consulta ao Resend)",
   consulta_clicado: "Clicou (visto na consulta ao Resend)", consulta_devolvido: "Não entregue (visto na consulta ao Resend)",
   consulta_spam: "Spam (visto na consulta ao Resend)", consulta_falhou: "Falhou (visto na consulta ao Resend)",
@@ -37,7 +38,7 @@ export const NOME_EVENTO: Record<string, string> = {
 };
 export const nomeEvento = (t: string) => NOME_EVENTO[t] ?? t;
 
-export const ORIGEM_ROTULO: Record<string, string> = { venda: "Venda", admin: "Manual", reenvio: "Reenvio" };
+export const ORIGEM_ROTULO: Record<string, string> = { venda: "Venda", admin: "Manual", reenvio: "Reenvio", automatico: "Automático (aviso de exclusão)" };
 
 /** Motivo do erro em português claro. */
 export const ERRO_ENVIO: Record<string, string> = {
