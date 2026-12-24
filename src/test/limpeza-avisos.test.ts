@@ -10,11 +10,11 @@ import { exemploDados } from "../components/admin/email-exemplo";
 const DIA = 86_400_000;
 
 describe("link de renovar (checkout certo por plano/idioma/moeda)", () => {
-  it("BR: um produto por plano (10889 mensal, 10609 trimestral, 10897 semestral, 10898 anual)", () => {
+  it("BR: mensal no 10889, 3/6/12 no 10609 com o plano já escolhido", () => {
     expect(linkRenovar("KS10874", "br_mensal", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10889?price=0bc546b8-a182-48ba-a674-35124405f880");
     expect(linkRenovar("KS10594", "br_3m", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10609?price=41d9bf29-42ec-40ec-8a51-4585110fbe81");
-    expect(linkRenovar("KS10594", "br_6m", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10897?price=ef111984-e9de-45a2-99d5-7a39b191afeb");
-    expect(linkRenovar("KS10597", "br_12m", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10898?price=57557ea9-7306-4d4c-847e-8bd232f81688");
+    expect(linkRenovar("KS10594", "br_6m", "pt-BR")).toContain("10609?price=1f4b4c60");
+    expect(linkRenovar("KS10597", "br_12m", "pt-BR")).toContain("10609?price=531a4dfd");
     // SKU do produto antigo de 1 mês com plano mensal → produto mensal novo
     expect(linkRenovar("KS10594", "br_mensal", "pt-BR")).toContain("/10889?");
   });

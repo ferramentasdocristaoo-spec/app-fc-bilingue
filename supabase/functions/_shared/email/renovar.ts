@@ -11,10 +11,10 @@ interface Produto { id: number; moeda: string; precos: Partial<Record<1 | 3 | 6 
 
 const P = {
   br_mensal: { id: 10889, moeda: "BRL", precos: { 1: "0bc546b8-a182-48ba-a674-35124405f880" } },
-  // Um produto por plano no Brasil (24/12/2026): o nome do plano aparece no checkout.
-  br_tri: { id: 10609, moeda: "BRL", precos: { 3: "41d9bf29-42ec-40ec-8a51-4585110fbe81" } },
-  br_sem: { id: 10897, moeda: "BRL", precos: { 6: "ef111984-e9de-45a2-99d5-7a39b191afeb" } },
-  br_anual: { id: 10898, moeda: "BRL", precos: { 12: "57557ea9-7306-4d4c-847e-8bd232f81688" } },
+  br_planos: {
+    id: 10609, moeda: "BRL",
+    precos: { 3: "41d9bf29-42ec-40ec-8a51-4585110fbe81", 6: "1f4b4c60-1a46-4bc8-98ce-70507cd39eba", 12: "531a4dfd-e800-4e88-a764-eec0974c0def" },
+  },
   en_usd: { id: 10849, moeda: "USD", precos: { 1: "6a7d6b5f-17d2-4337-8d02-f5106ee155b8", 3: "4387e450-1901-46c1-9f05-ee2b9962e3fc", 6: "f1a23ff2-f18d-4117-9d8e-8886f9802595", 12: "c6e8c2ba-e558-431c-9eab-0eb5980221d3" } },
   en_gbp: { id: 10850, moeda: "GBP", precos: { 1: "9adfa225-207e-457e-90e0-cecf2b53b235", 3: "b6d6bdac-7c48-40d3-8654-670cdd69e45d", 6: "98e6c3f0-b8da-447a-9140-e34c5c71892e", 12: "3cef9219-204e-403b-9e19-f4b4e54f2907" } },
   es_usd: { id: 10852, moeda: "USD", precos: { 1: "6aaf0ea9-07be-4ac5-9b9d-14f5b083095a", 3: "87b96b67-172f-4534-9e64-14ec33458dec", 6: "1dde8bf5-97bc-406a-92f9-3b172701d4c3", 12: "d8989e37-68e9-4f36-94b3-d34a42459f1f" } },
@@ -25,15 +25,13 @@ const P = {
   it_eur: { id: 10857, moeda: "EUR", precos: { 1: "a0bf5452-d2a4-4d7d-b03d-e6e0f1b6a15b", 3: "6597253a-3dbc-4a58-95f1-7a848635f46b", 6: "a3f83697-51b4-48bd-888a-61758af247c8", 12: "04eec6e6-e884-47ee-ac08-95f1b3b11fd9" } },
 } satisfies Record<string, Produto>;
 
-/** SKU (e id) gravado em approved_emails.sku → produto. No BR quem manda é o período do plano (ver produtoBr). */
+/** SKU (e id) gravado em approved_emails.sku → produto. Os BR antigos (10610–10612) renovam no 10609. */
 const SKU_PRODUTO: Record<string, Produto> = {
   KS10874: P.br_mensal, "222f90b2-8cc3-4c2c-859b-1fea4974d5e7": P.br_mensal,
-  KS10594: P.br_tri, "2c52d1a5-e569-438c-b358-bc7289f0fba2": P.br_tri,
-  KS10595: P.br_tri, "767e7c85-a369-4b9b-a934-d620387c1e6c": P.br_tri,
-  KS10596: P.br_sem, "7ea7868a-266b-412b-bc52-bb5e1724ffb1": P.br_sem,
-  KS10882: P.br_sem, "f1e3d916-4fa5-4ab3-be54-bb8bb24ad0fd": P.br_sem,
-  KS10597: P.br_anual, "873a311c-efed-4e76-99f7-a8d45ccea7ba": P.br_anual,
-  KS10883: P.br_anual, "add14325-6725-453a-a6da-2162951978e0": P.br_anual,
+  KS10594: P.br_planos, "2c52d1a5-e569-438c-b358-bc7289f0fba2": P.br_planos,
+  KS10595: P.br_planos, "767e7c85-a369-4b9b-a934-d620387c1e6c": P.br_planos,
+  KS10596: P.br_planos, "7ea7868a-266b-412b-bc52-bb5e1724ffb1": P.br_planos,
+  KS10597: P.br_planos, "873a311c-efed-4e76-99f7-a8d45ccea7ba": P.br_planos,
   KS10834: P.en_usd, "1e2b6228-897c-4213-9ef6-9526ee87988e": P.en_usd,
   KS10835: P.en_gbp, "7c54962d-2b9a-4674-b7e5-8fa5b3dfc7d8": P.en_gbp,
   KS10837: P.es_usd, "d6cbf671-312f-4245-a214-34f23089e0d2": P.es_usd,
@@ -62,19 +60,14 @@ export function mesesDoPlano(plano: string | null | undefined): 1 | 3 | 6 | 12 |
 
 const ehBr = (plano: string | null | undefined) => String(plano ?? "").startsWith("br_");
 
-/** Brasil: o período do plano diz o produto (o SKU antigo pode ser de outro período). */
-function produtoBr(plano: string | null | undefined, porSku?: Produto): Produto {
-  const m = mesesDoPlano(plano);
-  return m === 1 ? P.br_mensal : m === 3 ? P.br_tri : m === 6 ? P.br_sem : m === 12 ? P.br_anual : porSku ?? P.br_tri;
-}
-
 export function produtoDe(sku: string | null | undefined, plano: string | null | undefined, idioma: IdiomaEmail): Produto {
   const porSku = sku ? SKU_PRODUTO[sku] : undefined;
   if (porSku) {
-    if (porSku.moeda === "BRL") return produtoBr(plano, porSku);
+    // O BR tem dois produtos: mensal (10889) e 3/6/12 (10609); o SKU antigo pode ser de outro período.
+    if (porSku.moeda === "BRL") return mesesDoPlano(plano) === 1 ? P.br_mensal : P.br_planos;
     return porSku;
   }
-  if (ehBr(plano) || idioma === "pt-BR") return produtoBr(plano);
+  if (ehBr(plano) || idioma === "pt-BR") return mesesDoPlano(plano) === 1 ? P.br_mensal : P.br_planos;
   return PRODUTO_DO_IDIOMA[idioma];
 }
 
