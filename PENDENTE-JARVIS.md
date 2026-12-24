@@ -4,9 +4,9 @@
 ## 2026-12-24 · Limpeza de quem não renovou + avisos 15/7/1 + e-mails suspensa/reativada (Noé) — PRONTO, nada publicado nem ligado
 
 Ramo `limpeza-avisos` (worktree `wt-email`), sobre `email-resend` 7314ab7 (produção). Sessão no Obsidian: `2026-12-24 Limpeza de quem não renovou e avisos`. Prévia: palco `fc-avisos-exclusao-2026-12-24`.
-- SQL `supabase/migrations/20261224010000_limpeza_e_avisos.sql`: `limpar_clientes_vencidos(30, true)` simula / `(30, false)` apaga; auditoria `limpeza_registros` (hash do e-mail); `limpeza_config` desligada; pg_cron `fc-limpeza-diaria` (09:00 BRT) só simula enquanto desligado. Testado em produção numa transação desfeita (18/18). Simulação de hoje: **0** a apagar.
+- SQL `supabase/migrations/20261224010000_limpeza_e_avisos.sql`: `limpar_clientes_vencidos(30, true)` simula / `(30, false)` apaga; auditoria `limpeza_registros` (hash do e-mail); `limpeza_config` desligada; pg_cron `fc-limpeza-diaria` (09:00 BRT) só simula enquanto desligado. Testado em produção numa transação desfeita (22/22, depois da revisão). Simulação de hoje: **0** a apagar.
 - Avisos 15/7/1 (7 idiomas, botão no checkout do plano da pessoa), renovação com plano/valor/data/validade, suspensa e reativada (ligadas ao publicar), atrasada (desligada).
-- vitest 447/447, build ok, deno check ok.
+- vitest 448/448, build ok, deno check ok. Revisão do code-reviewer aplicada (5872367).
 **Para publicar (com o ok do dono), nesta ordem:** (1) SQL; (2) deploy `purchase-webhook` e `email-send`; (3) merge no `email-resend` + deploy do app; (4) só com outro ok, ligar: `UPDATE public.limpeza_config SET apagar_ligado = true, avisos_ligados = true, avisos_ligados_em = now(), atualizado_em = now(), atualizado_por = 'dono' WHERE id = 1;`
 **Dúvidas do dono:** apagar também quem tem e-book da Livraria? (hoje fica de fora). Suspensa: usar o link da fatura em aberto da KawaiPay em vez de checkout novo, se existir.
 
