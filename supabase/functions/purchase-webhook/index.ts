@@ -65,7 +65,11 @@ Deno.serve(async (req) => {
         .select("sku, plan_name, months, unlocks_languages, idiomas")
         .in("sku", candidatos);
       // Banco ainda sem o SQL 20261224020000 (coluna idiomas): lê como antes, sem idiomas avulsos.
-      if (error?.code === "42703") ({ data, error } = await supabase.from("sku_plans").select("sku, plan_name, months, unlocks_languages").in("sku", candidatos));
+      if (error?.code === "42703") {
+        const antigo = await supabase.from("sku_plans").select("sku, plan_name, months, unlocks_languages").in("sku", candidatos);
+        data = antigo.data as typeof data;
+        error = antigo.error;
+      }
       if (error) { console.error("Erro ao ler sku_plans:", error); return json({ error: "Erro ao ler planos" }, 500); }
       planos = planosComPeriodo(compra, (data ?? []) as PlanoSku[]);
     }
