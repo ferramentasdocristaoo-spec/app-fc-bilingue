@@ -1,6 +1,16 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
 
+## 2026-12-24 · Idiomas avulsos no Brasil, order bump de pagamento único (Jafé) — RASCUNHO, nada publicado
+
+Feito por **Jafé** (Tecnologia). Worktree `wt-idiomas`, ramo `idiomas-extras` (origin/app-novo + 7c9d66b + c2bc09d). Ramo `idiomas-com-limpeza` (39a7420) = o mesmo já juntado com `limpeza-avisos` 8d2dc1c do Noé (os dois mexem no purchase-webhook). Sem push, deploy nem SQL.
+- Banco: `approved_emails.idiomas_extras text[]`, `sku_plans.idiomas`, `idiomas_compras` (um registro por e-mail+produto; reembolso de "Todos os 6" não tira o idioma comprado à parte), funções `fc_idiomas_adicionar/remover` (só service role), gatilhos na exclusão (limpeza apaga junto) e na troca de e-mail, `app_access_info` com `idiomas_extras`.
+- Webhook: SKU de idioma (bump no mesmo aviso ou pedido próprio) soma idiomas sem mexer em plano/validade; reembolso/chargeback só tira idioma quando ele é o produto principal do aviso. `idiomas_liberados=true` antigo continua = todos. intl_* igual.
+- App: br_* = pt-BR + idiomas comprados; cadeado abre "Liberar este idioma" (checkout 10891–10896 com e-mail preenchido + "Todos os 6" 10890); ao voltar do checkout confere o plano e o idioma aparece. 7 idiomas, texto ≥ 17 px, toque ≥ 48 px. push-send: público "idiomas" inclui quem comprou.
+- Testes: 453/453 (`idiomas-extras`), 483/483 (`idiomas-com-limpeza`), build ok, SQL no PGlite, Chrome `scripts/teste-idiomas.mjs` 13 ok. Revisão de código feita e corrigida. Prévia: palco `fc-idiomas-avulsos-2026-12-24`.
+**Para publicar (com o ok do dono), nesta ordem:** (1) SQL `supabase/migrations/20261224020000_idiomas_extras.sql`; (2) deploy de `purchase-webhook` e `push-send` a partir de `idiomas-com-limpeza` (ou de `idiomas-extras` se a limpeza não for junto); (3) SQL `supabase/sql/2026-12-24-idiomas-produtos.sql` — SÓ depois da função nova (a do ar liberaria os 7 com months=0); (4) KawaiPay: pôr os produtos 10890–10896 no webhook "FC- Assinaturas" (hoje só tem 10609 e 10889 válidos), senão compra avulsa e reembolso do bump não chegam; (5) KawaiPay: ligar os order bumps de idioma nos checkouts 10609 e 10889 (hoje sem nenhum bump); (6) merge, push e deploy do app.
+**Limites conhecidos:** mesmo idioma comprado 2x (bump + avulso) conta como 1 compra: reembolsar uma tira o idioma (a janela some quando o idioma já está liberado, então pelo app não dá para comprar 2x). Se o aviso da assinatura+bump chegar e só a parte do idioma falhar no banco, fica só no log (não dá 500 para não estender a validade de novo).
+
 ## 2026-12-23 · E-mail do FC no Admin pelo Resend (Noé) — RASCUNHO, nada publicado
 
 Ramo `email-resend` (worktree `wt-email`), sobre a produção 8752c90. Aba E-mail (só envio, tiques, registro de prova, Reenviar, Escrever com motivo, modelos), entrega automática da venda (purchase-webhook só enfileira; falha não afeta o acesso), webhook `email-eventos` (Svix) e agendador pg_cron. Testes 418/418, build ok. Prévia: palco `fc-email-admin-2026-12-23`. Sessão no Obsidian: `2026-12-23 E-mail Resend`.
