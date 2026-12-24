@@ -16,7 +16,9 @@ export function exemploDados(modelo: Modelo, idioma: IdiomaEmail, agora: Date = 
       dados: { valido_ate: formatarData(ate, idioma) },
     };
   }
-  if (modelo === "suspensa" || modelo === "atrasada") return { link: linkRenovar(null, plano, idioma) };
+  // O real usa a fatura que já está aberta na adquirente (payment_url da KawaiPay) ou, sem ela, o WhatsApp do
+  // suporte. Nunca o checkout (abriria uma 2ª assinatura).
+  if (modelo === "suspensa" || modelo === "atrasada") return { link: "https://www.asaas.com/i/exemplo0000001" };
   if (modelo === "aviso_exclusao_15" || modelo === "aviso_exclusao_7" || modelo === "aviso_exclusao_1") {
     const falta = modelo === "aviso_exclusao_15" ? 15 : modelo === "aviso_exclusao_7" ? 7 : 1;
     const exclusao = new Date(agora.getTime() + falta * DIA);

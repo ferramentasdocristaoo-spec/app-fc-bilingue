@@ -102,3 +102,18 @@ export function pagamentoDoAviso(raw: unknown): { valor: number | null; pagoEm: 
   const pagoEm = t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : null;
   return { valor, pagoEm };
 }
+
+/**
+ * Cobrança em aberto que a KawaiPay manda em assinatura_atrasada / assinatura_suspensa (24/12/2026): payment_url é a
+ * fatura que JÁ existe na adquirente (pagar ali não abre assinatura nova). Vazio quando não há cobrança aberta.
+ * Só aceita https (o link vai no botão do e-mail).
+ */
+export function cobrancaDoAviso(raw: unknown): { paymentUrl: string | null; dueDate: string | null } {
+  const d = dadosDoAviso(raw);
+  const url = str(d.payment_url);
+  const due = str(d.due_date);
+  return {
+    paymentUrl: /^https:\/\/[^\s"'<>]+$/.test(url) ? url : null,
+    dueDate: /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null,
+  };
+}

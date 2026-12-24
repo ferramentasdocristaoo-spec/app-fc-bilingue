@@ -201,7 +201,7 @@ Deno.serve(async (req) => {
         const v = validarModelo(conteudo);
         if (!v.ok) return json({ ok: false, error: v.erro }, 400);
         // Modelo com dados da assinatura (validade, link do plano): completa com o cadastro da pessoa.
-        conteudo = tipo === "livre" ? v.modelo : { ...v.modelo, ...(await extrasDoCliente(sb, para, tipo, idioma)) };
+        conteudo = tipo === "livre" ? v.modelo : { ...v.modelo, ...(await extrasDoCliente(sb, para, tipo, idioma, 30, cfg.whatsapp)) };
         const nome = typeof body.nome === "string" ? body.nome.trim().slice(0, 80) || null : null;
         const motivo = motivoManual(body.motivo, body.obs, admin);
         if (!motivo) return json({ ok: false, error: "sem_motivo" }, 400);

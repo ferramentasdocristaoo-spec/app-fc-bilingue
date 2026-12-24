@@ -4,8 +4,9 @@
 import type { CompraLida, PlanoSku } from "./parse.ts";
 import { chaveDoEvento } from "./parse.ts";
 import type { ConteudoEnvio, IdiomaEmail, ModeloVenda } from "../_shared/email/modelos.ts";
-import { idiomaDaVenda, nomeDoAviso, pagamentoDoAviso } from "../_shared/email/idioma.ts";
-import { formatarData, linkRenovar, mesesDoPlano, moedaDe, resumoPagamento } from "../_shared/email/renovar.ts";
+import { cobrancaDoAviso, idiomaDaVenda, nomeDoAviso, pagamentoDoAviso } from "../_shared/email/idioma.ts";
+import { WHATSAPP_PADRAO } from "../_shared/email/modelos.ts";
+import { formatarData, mesesDoPlano, moedaDe, resumoPagamento } from "../_shared/email/renovar.ts";
 import { automaticoLigado, cancelarAvisosPendentes, conteudoDoModelo, enfileirar, processarFila, type ConfigEmail, type Supa } from "../_shared/email/fila.ts";
 
 /** Plano que vale para o e-mail: o do produto principal, senão o primeiro com validade. */
@@ -26,6 +27,8 @@ export interface EstadoGravado {
   sku?: string | null;
   /** Suspender/reativar: o acesso foi de fato travado/destravado agora. */
   mudouAcesso?: boolean;
+  /** A pessoa já tinha cadastro antes deste aviso (renovação de quem não existe aqui vira boas-vindas). */
+  existia?: boolean;
 }
 
 /**
@@ -36,10 +39,15 @@ export interface EstadoGravado {
  * - suspensa → suspensa (só se travou agora); reativada → reativada (só se destravou agora).
  * Só o adicional de idiomas (bump) não manda nada.
  */
-export function modeloDaVenda(compra: Pick<CompraLida, "acao" | "evento">, planos: PlanoSku[], estado: EstadoGravado = {}): ModeloVenda | null {
+export function modeloDaVenda(
+  compra: Pick<CompraLida, "acao" | "evento"> & { periodo?: Pick<CompraLida["periodo"], "renovacao"> }, planos: PlanoSku[], estado: EstadoGravado = {},
+): ModeloVenda | null {
   const temPlano = planos.some((p) => p.months > 0);
   if (compra.acao === "liberar" && temPlano) {
-    if (compra.evento === "assinatura_renovada") return estado.statusAntes === "suspensa" ? "reativada" : "renovacao";
+    // Renovação: evento próprio (cartão) ou compra_aprovada do pedido da renovação (Asaas: Pix/boleto, inclusive
+    // a renovação paga depois da suspensão). Quem não tinha cadastro aqui recebe as boas-vindas.
+    const renovacao = compra.evento === "assinatura_renovada" || (compra.evento === "compra_aprovada" && !!compra.periodo?.renovacao && estado.existia !== false);
+    if (renovacao) return estado.statusAntes === "suspensa" ? "reativada" : "renovacao";
     return "boas_vindas";
   }
   if (compra.acao === "manter" && planos.length > 0) {
@@ -80,15 +88,18 @@ export function motivoDaVenda(compra: Pick<CompraLida, "evento" | "periodo">, pl
 /**
  * Extras do envio: link do botão e quadro de dados.
  * - renovação/reativada: quadro com plano, valor pago, data do pagamento e "acesso válido até";
- * - suspensa/atrasada: botão leva ao checkout do plano da pessoa (pagar e voltar).
+ * - suspensa/atrasada: botão leva à cobrança que JÁ está aberta na adquirente (payment_url do aviso). Sem ela, ao
+ *   WhatsApp do suporte. NUNCA ao checkout: a assinatura continua viva (suspensa não cancela nada na adquirente),
+ *   e um checkout novo abriria uma segunda assinatura cobrando em dobro.
  */
 export function extrasDaVenda(
   modelo: ModeloVenda, compra: Pick<CompraLida, "periodo">, raw: unknown, planos: PlanoSku[], estado: EstadoGravado, idioma: IdiomaEmail, agora: Date = new Date(),
+  whatsapp: string = WHATSAPP_PADRAO,
 ): Pick<ConteudoEnvio, "link" | "dados" | "resumo"> {
   const principal = planoPrincipal(planos);
   const plano = principal?.plan_name ?? null;
   const sku = principal?.sku ?? estado.sku ?? null;
-  if (modelo === "suspensa" || modelo === "atrasada") return { link: linkRenovar(sku, plano, idioma) };
+  if (modelo === "suspensa" || modelo === "atrasada") return { link: cobrancaDoAviso(raw).paymentUrl || whatsapp };
   if (modelo !== "renovacao" && modelo !== "reativada") return {};
   const pg = pagamentoDoAviso(raw);
   // Validade: a do evento (fim do período pago) ou a gravada agora; nunca uma data já passada.
@@ -123,7 +134,7 @@ export async function emailDaVenda(sb: Supa, cfg: ConfigEmail, compra: CompraLid
       if (rec?.length || ev?.length) { console.log("[email] renovação junto da reativação: já avisada"); return; }
     }
     const idioma = idiomaDaVenda(raw, planoDaVenda(planos));
-    const conteudo: ConteudoEnvio = { ...(await conteudoDoModelo(sb, modelo, idioma)), ...extrasDaVenda(modelo, compra, raw, planos, estado, idioma) };
+    const conteudo: ConteudoEnvio = { ...(await conteudoDoModelo(sb, modelo, idioma)), ...extrasDaVenda(modelo, compra, raw, planos, estado, idioma, new Date(), cfg.whatsapp) };
     const r = await enfileirar(sb, {
       tipo: modelo, origem: "venda", idioma, para: compra.email, nome: nomeDoAviso(raw), conteudo,
       chave: chaveDoEmail(modelo, compra), criadoPor: "venda", ...motivoDaVenda(compra, planoDaVenda(planos)),

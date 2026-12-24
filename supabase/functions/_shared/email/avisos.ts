@@ -4,7 +4,7 @@
 // por pessoa e por vencimento (chave única na fila). Quem renova sai da fila na hora (fila.ts → avisoAindaVale).
 // Quem manda: o agendador diário (SQL limpeza_diaria → email-send {acao:"avisos_exclusao"}), só com
 // limpeza_config.avisos_ligados = true. Sem Deno: o cliente do Supabase chega por parâmetro (testado no vitest).
-import { AVISOS_EXCLUSAO, ehIdioma, type ConteudoEnvio, type IdiomaEmail, type ModeloAuto, type ModeloAviso } from "./modelos.ts";
+import { AVISOS_EXCLUSAO, ehIdioma, WHATSAPP_PADRAO, type ConteudoEnvio, type IdiomaEmail, type ModeloAuto, type ModeloAviso } from "./modelos.ts";
 import { normalizarIdioma } from "./idioma.ts";
 import { formatarData, linkRenovar, mesesDoPlano, nomePlano, ROTULOS_RESUMO } from "./renovar.ts";
 import { conteudoDoModelo, enfileirar, processarFila, type ConfigEmail, type Supa } from "./fila.ts";
@@ -100,7 +100,7 @@ export async function mandarAvisosExclusao(sb: Supa, cfg: ConfigEmail, agora: Da
  * Envio manual (Admin) de um modelo que usa dados da assinatura: completa com o que está gravado na pessoa
  * (validade, data da exclusão, link do checkout do plano). Pessoa sem cadastro: só o texto do modelo.
  */
-export async function extrasDoCliente(sb: Supa, email: string, modelo: ModeloAuto, idioma: IdiomaEmail, diasPadrao = 30): Promise<Pick<ConteudoEnvio, "link" | "dados" | "resumo">> {
+export async function extrasDoCliente(sb: Supa, email: string, modelo: ModeloAuto, idioma: IdiomaEmail, diasPadrao = 30, whatsapp: string = WHATSAPP_PADRAO): Promise<Pick<ConteudoEnvio, "link" | "dados" | "resumo">> {
   try {
     const { data: cfgL } = await sb.from("limpeza_config").select("dias").eq("id", 1).maybeSingle();
     const diasLimpeza = Number(cfgL?.dias) || diasPadrao;
@@ -113,7 +113,10 @@ export async function extrasDoCliente(sb: Supa, email: string, modelo: ModeloAut
       dados.data_exclusao = formatarData(new Date(new Date(exp).getTime() + diasLimpeza * DIA), idioma);
     }
     const extras: Pick<ConteudoEnvio, "link" | "dados" | "resumo"> = { dados };
-    if (modelo === "suspensa" || modelo === "atrasada" || modelo.startsWith("aviso_exclusao")) extras.link = linkRenovar(data.sku, data.plan, idioma);
+    // Suspensa/atrasada: a assinatura continua viva na adquirente; checkout novo cobraria em dobro. Aqui (envio
+    // manual) não há o link da fatura aberta: o botão leva ao WhatsApp do suporte, que manda o link certo.
+    if (modelo === "suspensa" || modelo === "atrasada") extras.link = whatsapp;
+    else if (modelo.startsWith("aviso_exclusao")) extras.link = linkRenovar(data.sku, data.plan, idioma);
     if (modelo === "renovacao" || modelo === "reativada") {
       const rot = ROTULOS_RESUMO[idioma];
       const plano = nomePlano(mesesDoPlano(data.plan), idioma);

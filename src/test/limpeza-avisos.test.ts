@@ -241,7 +241,29 @@ describe("e-mails da assinatura (webhook)", () => {
     const html = montarEmail({ ...padrao("renovacao", "pt-BR"), ...ex }, "pt-BR", { email: "a@b.com" }).html;
     expect(html).toContain("Valor pago");
     expect(html).toContain("24 de março de 2027");
-    expect(extrasDaVenda("suspensa", { periodo }, raw, planos, {}, "pt-BR").link).toContain("checkout/10609?price=41d9bf29");
+  });
+  it("suspensa/atrasada: botão na fatura aberta (payment_url); sem ela, WhatsApp; nunca o checkout", () => {
+    const periodo = { meses: 3, validoAte: "2026-12-21", assinaturaId: "s", renovacaoNumero: 1, pedidoId: "p" };
+    const aviso = (evento: string, payment_url: string) => ({ events: [{ event_key: evento, data: { payment_url, due_date: "2026-12-21", pix_qr_code: "" } }] });
+    for (const m of ["suspensa", "atrasada"] as const) {
+      const ev = `assinatura_${m}`;
+      expect(extrasDaVenda(m, { periodo }, aviso(ev, "https://www.asaas.com/i/abc123"), planos, {}, "pt-BR").link).toBe("https://www.asaas.com/i/abc123");
+      expect(extrasDaVenda(m, { periodo }, aviso(ev, ""), planos, {}, "pt-BR", new Date(), "https://wa.me/5500000000000").link).toBe("https://wa.me/5500000000000");
+      expect(extrasDaVenda(m, { periodo }, aviso(ev, ""), planos, {}, "en").link).toMatch(/^https:\/\/wa\.me\//);
+      // Link que não é https não vai no botão.
+      expect(extrasDaVenda(m, { periodo }, aviso(ev, "javascript:alert(1)"), planos, {}, "pt-BR").link).toMatch(/^https:\/\/wa\.me\//);
+      expect(extrasDaVenda(m, { periodo }, aviso(ev, ""), planos, {}, "pt-BR").link).not.toContain("kawaipay.com/checkout");
+      expect(exemploDados(m, "pt-BR").link).not.toContain("kawaipay.com/checkout");
+    }
+  });
+  it("renovação do Asaas (compra_aprovada do pedido da renovação) é renovação, não boas-vindas", () => {
+    const renov = { acao: "liberar" as const, evento: "compra_aprovada", periodo: { renovacao: true } };
+    expect(modeloDaVenda(renov, planos, { statusAntes: "ativa", existia: true })).toBe("renovacao");
+    expect(modeloDaVenda(renov, planos, { statusAntes: "suspensa", existia: true })).toBe("reativada");
+    // Sem cadastro aqui: boas-vindas.
+    expect(modeloDaVenda(renov, planos, { statusAntes: null, existia: false })).toBe("boas_vindas");
+    // 1ª compra continua boas-vindas.
+    expect(modeloDaVenda({ acao: "liberar", evento: "compra_aprovada", periodo: { renovacao: false } }, planos, { existia: true })).toBe("boas_vindas");
   });
   it("validade já passada não aparece como 'válido até'", () => {
     const periodo = { meses: 1, validoAte: "2026-12-01", assinaturaId: "s", renovacaoNumero: 1, pedidoId: "p" };
