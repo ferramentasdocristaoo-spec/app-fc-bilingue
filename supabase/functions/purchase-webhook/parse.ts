@@ -27,6 +27,11 @@ export interface PeriodoEvento {
   renovacaoNumero: number | null;
   /** Id do pedido (uuid; cada renovação gera pedido novo na KawaiPay). */
   pedidoId: string | null;
+  /**
+   * A cobrança é uma renovação (sale_type "renewal" ou renovacao_numero ≥ 1). No Asaas (Pix/boleto BR) a
+   * renovação paga chega como compra_aprovada do pedido da renovação, não como assinatura_renovada.
+   */
+  renovacao?: boolean;
 }
 
 export interface CompraLida {
@@ -159,6 +164,7 @@ export function periodoDoEvento(data: Obj): PeriodoEvento {
     assinaturaId: str(data.subscription_id) || null,
     renovacaoNumero: str(data.renovacao_numero) !== "" && Number.isInteger(renov) && renov >= 0 ? renov : null,
     pedidoId: str(data.order_uuid) || str(data.order_id) || null,
+    renovacao: str(data.sale_type).toLowerCase() === "renewal" || (Number.isInteger(renov) && renov >= 1),
   };
 }
 
@@ -355,6 +361,42 @@ export function idiomasDaCompra(planos: PlanoSku[]): CompraDeIdiomas[] {
     porProduto.set(p.plan_name, set);
   }
   return [...porProduto].map(([produto, set]) => ({ produto, idiomas: IDIOMAS_AVULSOS.filter((c) => set.has(c)) }));
+}
+
+// ---------- Suspensão / reativação (KawaiPay 24/12/2026) ----------
+
+/** Status gravados por reembolso/chargeback: travados de vez; suspensão/reativação não mexem neles. */
+const BLOQUEIO_DEFINITIVO = new Set(["reembolsada", "chargeback"]);
+
+export interface AcessoAtual {
+  status: string | null;
+  bloqueado: boolean;
+  expires_at: string | null;
+}
+
+/**
+ * O que fazer com um aviso de suspensão/reativação, olhando o estado gravado (avisos fora de ordem e repetidos):
+ * - travar/destravar: muda bloqueado e grava o status;
+ * - so_status: só grava assinatura_status = "ativa" (reativada de quem não estava suspenso);
+ * - nada: não mexe em nada (reembolso/chargeback; já travado por outro motivo; suspensão velha de um período pago).
+ * Suspensão velha = a KawaiPay diz que o período está pago até uma data futura (acesso_valido_ate) E a validade
+ * gravada aqui também está no futuro: o aviso é de antes do pagamento (ex.: reenviado depois da reativação).
+ * Numa suspensão de verdade o período venceu há 3 dias, então acesso_valido_ate está no passado.
+ */
+export function decidirSuspensao(
+  acao: "suspender" | "reativar", atual: AcessoAtual, validoAte: string | null, agora: Date = new Date(),
+): { fazer: "travar" | "destravar" | "so_status" | "nada"; motivo: string } {
+  const status = atual.status ?? null;
+  if (status && BLOQUEIO_DEFINITIVO.has(status)) return { fazer: "nada", motivo: `status_${status}` };
+  if (acao === "reativar") return status === "suspensa" ? { fazer: "destravar", motivo: "reativada" } : { fazer: "so_status", motivo: "nao_estava_suspensa" };
+  // Já travado por outro motivo (reembolso antigo sem status, bloqueio manual): a suspensão não "assume" a trava,
+  // senão a reativação depois destravaria quem não devia.
+  if (atual.bloqueado && status !== "suspensa") return { fazer: "nada", motivo: "ja_bloqueado" };
+  const fimPago = validoAte ? fimDoDiaBrasilia(validoAte) : null;
+  const pagoNoFuturo = !!fimPago && new Date(fimPago).getTime() > agora.getTime();
+  const validadeNoFuturo = !!atual.expires_at && Date.parse(atual.expires_at) > agora.getTime();
+  if (pagoNoFuturo && validadeNoFuturo) return { fazer: "nada", motivo: "periodo_ja_pago" };
+  return { fazer: "travar", motivo: "suspensa" };
 }
 
 // ---------- Autenticidade do aviso ----------

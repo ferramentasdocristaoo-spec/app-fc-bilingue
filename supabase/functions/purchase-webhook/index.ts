@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { aplicarPlanos, autorizarAviso, chaveDoEvento, idiomasDaCompra, lerCompra, planosComPeriodo, type CompraLida, type CompraDeIdiomas, type EstadoAcesso, type PlanoSku } from "./parse.ts";
-import { emailDaVenda } from "./email-venda.ts";
+import { aplicarPlanos, autorizarAviso, chaveDoEvento, decidirSuspensao, idiomasDaCompra, lerCompra, planosComPeriodo, type CompraLida, type CompraDeIdiomas, type EstadoAcesso, type PlanoSku } from "./parse.ts";
+import { emailDaVenda, type EstadoGravado } from "./email-venda.ts";
 import { lerConfig } from "../_shared/email/fila.ts";
 import { mascararEmail } from "../_shared/email/status.ts";
 
@@ -92,7 +92,7 @@ Deno.serve(async (req) => {
     }
     if (res.aplicado) {
       // Segundo plano: a KawaiPay recebe a resposta sem esperar o Resend.
-      const envio = emailDaVenda(supabase, lerConfig((k) => Deno.env.get(k)), compra, raw, planos);
+      const envio = emailDaVenda(supabase, lerConfig((k) => Deno.env.get(k)), compra, raw, planos, res.estado);
       // deno-lint-ignore no-explicit-any
       const rt = (globalThis as any).EdgeRuntime;
       if (rt?.waitUntil) rt.waitUntil(envio); else await envio;
@@ -107,7 +107,7 @@ Deno.serve(async (req) => {
 // Sem tipos gerados do banco aqui: cliente "solto", como já era no código inline.
 // deno-lint-ignore no-explicit-any
 type Supa = any;
-type Resultado = { resposta: Response; aplicado: boolean };
+type Resultado = { resposta: Response; aplicado: boolean; estado?: EstadoGravado };
 const naoAplicado = (resposta: Response): Resultado => ({ resposta, aplicado: false });
 
 /**
@@ -135,7 +135,7 @@ async function marcarStatus(supabase: Supa, email: string, status: string) {
 async function processar(supabase: Supa, compra: CompraLida, email: string, planos: PlanoSku[], candidatos: string[]): Promise<Resultado> {
   const { data: atualRow, error: atualErr } = await supabase
     .from("approved_emails")
-    .select("id, plan, expires_at, idiomas_liberados, bloqueado, assinatura_status")
+    .select("id, plan, sku, expires_at, idiomas_liberados, bloqueado, assinatura_status")
     .eq("email", email)
     .maybeSingle();
   if (atualErr) { console.error("Erro ao ler approved_emails:", atualErr); return naoAplicado(json({ error: "Erro ao ler acesso" }, 500)); }
@@ -148,16 +148,28 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
     if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
     const status = compra.evento === "assinatura_cancelada" ? "cancelada" : "atrasada";
+    if (status === "atrasada" && atualRow?.assinatura_status === "suspensa") {
+      // Atrasada que chega depois da suspensão (fora de ordem ou reenviada) não troca "suspensa" por "atrasada":
+      // senão a reativação não acharia quem destravar. Nem manda o e-mail de atraso para quem já está suspenso.
+      console.log(`Assinatura atrasada ignorada: ${mascararEmail(email)} já está suspensa`);
+      return { resposta: json({ success: true, action: "kept_suspended", status: "suspensa", email }), aplicado: true };
+    }
     await marcarStatus(supabase, email, status);
     console.log(`Assinatura ${status}: ${email} — acesso mantido até ${atual.expires_at ?? "sem validade"}`);
-    return { resposta: json({ success: true, action: "kept_until_expiry", status, email, expires_at: atual.expires_at }), aplicado: true };
+    return { resposta: json({ success: true, action: "kept_until_expiry", status, email, expires_at: atual.expires_at }), aplicado: true, estado: { statusAntes: atualRow?.assinatura_status ?? null, expiresAt: atual.expires_at, sku: atualRow?.sku ?? null } };
   }
 
   if (compra.acao === "suspender" || compra.acao === "reativar") {
     if (!atual) return naoAplicado(json({ ignored: true, reason: "email_desconhecido", event: compra.evento }));
     if (planos.length === 0) return naoAplicado(json({ ignored: true, reason: "sku_desconhecido", event: compra.evento }));
-    if (compra.acao === "reativar" && atualRow?.assinatura_status !== "suspensa") {
-      // Só destrava quem foi travado pela suspensão (nunca quem foi bloqueado por reembolso/chargeback).
+    // Avisos fora de ordem/repetidos: só destrava quem foi travado pela suspensão; nunca mexe em quem foi
+    // bloqueado por reembolso/chargeback; suspensão de um período que já foi pago (reenviada) não trava.
+    const decisao = decidirSuspensao(compra.acao, { status: atualRow?.assinatura_status ?? null, bloqueado: atual.bloqueado, expires_at: atual.expires_at }, compra.periodo.validoAte);
+    if (decisao.fazer === "nada") {
+      console.log(`${compra.evento} sem efeito para ${mascararEmail(email)}: ${decisao.motivo}`);
+      return { resposta: json({ success: true, action: "unchanged", reason: decisao.motivo, email }), aplicado: true };
+    }
+    if (decisao.fazer === "so_status") {
       await marcarStatus(supabase, email, "ativa");
       return { resposta: json({ success: true, action: "status_only", status: "ativa", email }), aplicado: true };
     }
@@ -166,7 +178,11 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     if (error) { console.error("Erro ao suspender/reativar:", error); return naoAplicado(json({ error: "Erro ao atualizar acesso" }, 500)); }
     await marcarStatus(supabase, email, suspender ? "suspensa" : "ativa");
     console.log(`Assinatura ${suspender ? "suspensa (acesso travado, dados mantidos)" : "reativada (acesso destravado)"}: ${email}`);
-    return { resposta: json({ success: true, action: suspender ? "suspended" : "reactivated", email }), aplicado: true };
+    return {
+      resposta: json({ success: true, action: suspender ? "suspended" : "reactivated", email }), aplicado: true,
+      // E-mail de suspensa só na primeira vez que trava (aviso repetido de outra cobrança não manda de novo).
+      estado: { statusAntes: atualRow?.assinatura_status ?? null, expiresAt: atual.expires_at, sku: atualRow?.sku ?? null, mudouAcesso: suspender ? atualRow?.assinatura_status !== "suspensa" : true },
+    };
   }
 
   if (compra.acao === "bloquear") {
@@ -239,7 +255,9 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   };
   const { error } = await supabase.from("approved_emails").upsert(registro, { onConflict: "email" });
   if (error) { console.error("Erro ao salvar acesso:", error); return naoAplicado(json({ error: "Erro ao salvar acesso" }, 500)); }
-  if (compra.periodo.assinaturaId) await marcarStatus(supabase, email, "ativa");
+  // Pagou: assinatura ativa. Quem estava suspenso volta a "ativa" mesmo sem o id da assinatura no aviso
+  // (senão a assinatura_reativada que chega depois destravaria de novo e repetiria o e-mail).
+  if (compra.periodo.assinaturaId || atualRow?.assinatura_status === "suspensa") await marcarStatus(supabase, email, "ativa");
   // Bump de idioma no mesmo pedido da assinatura. O plano já foi gravado: se só os idiomas falharem, fica no log
   // (devolver 500 faria a KawaiPay reenviar e a validade seria estendida de novo).
   if (avulsos.length) await mexerIdiomas(supabase, email, avulsos, "adicionar", compra.periodo.pedidoId);
@@ -255,5 +273,8 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   }
 
   console.log(`Acesso liberado: ${email} | plano: ${registro.plan} | validade: ${registro.expires_at} | idiomas: ${novo.idiomas_liberados}`);
-  return { resposta: json({ success: true, email, plan: registro.plan, expires_at: registro.expires_at, idiomas_liberados: novo.idiomas_liberados }), aplicado: true };
+  return {
+    resposta: json({ success: true, email, plan: registro.plan, expires_at: registro.expires_at, idiomas_liberados: novo.idiomas_liberados }), aplicado: true,
+    estado: { statusAntes: atualRow?.assinatura_status ?? null, expiresAt: registro.expires_at, sku: registro.sku ?? null, existia: !!atualRow },
+  };
 }

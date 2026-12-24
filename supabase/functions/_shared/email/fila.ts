@@ -2,8 +2,8 @@
 // email-send (Admin). Sem import de Deno: o cliente do Supabase e o fetch chegam por parâmetro, e o
 // vitest testa com um banco falso. Nunca escreve e-mail de cliente no log (só o id do envio).
 import {
-  AUTOMATICO_PADRAO, conteudoLivre, ehIdioma, montarEmail, padrao, REMETENTE_PADRAO, SUPORTE_EMAIL_PADRAO, APP_URL_PADRAO, WHATSAPP_PADRAO,
-  type IdiomaEmail, type Modelo, type ModeloAuto, type TextoModelo,
+  AUTOMATICO_PADRAO, conteudoLivre, ehIdioma, ehModeloAviso, montarEmail, padrao, REMETENTE_PADRAO, SUPORTE_EMAIL_PADRAO, APP_URL_PADRAO, WHATSAPP_PADRAO,
+  type ConteudoEnvio, type IdiomaEmail, type Modelo, type ModeloAuto, type TextoModelo,
 } from "./modelos.ts";
 import { enviarResend } from "./resend.ts";
 import { COTA, esperaTentativa, iniciosUtc, MAX_TENTATIVAS } from "./status.ts";
@@ -36,10 +36,11 @@ export interface LinhaEnvio {
   idioma: string;
   para: string;
   nome: string | null;
-  conteudo: TextoModelo;
+  conteudo: ConteudoEnvio;
   tentativas: number;
   status: string;
   origem?: string | null;
+  criado_em?: string | null;
 }
 
 /**
@@ -96,11 +97,12 @@ export async function automaticoLigado(sb: Supa, modelo: ModeloAuto): Promise<bo
 
 export interface NovoEnvio {
   tipo: Modelo;
-  origem: "venda" | "admin" | "reenvio";
+  /** automatico = aviso de exclusão mandado pelo agendador diário (24/12/2026). */
+  origem: "venda" | "admin" | "reenvio" | "automatico";
   idioma: IdiomaEmail;
   para: string;
   nome?: string | null;
-  conteudo: TextoModelo;
+  conteudo: ConteudoEnvio;
   chave?: string | null;
   criadoPor?: string | null;
   reenvioDe?: number | null;
@@ -150,12 +152,12 @@ export async function lerCota(sb: Supa, agora: Date = new Date()): Promise<Cota>
 /** Monta o HTML/texto final de uma linha da fila (o mesmo usado na prévia do Admin). */
 export function montarDaLinha(l: Pick<LinhaEnvio, "idioma" | "para" | "nome" | "conteudo" | "origem">, cfg: Pick<ConfigEmail, "appUrl" | "whatsapp" | "responderPara">) {
   const idioma: IdiomaEmail = ehIdioma(l.idioma) ? l.idioma : "pt-BR";
-  // Tudo que não é a entrega automática da venda é envio manual: rodapé "atendimento, não propaganda".
-  const manual = !!l.origem && l.origem !== "venda";
+  // Tudo que não é automático (venda ou aviso de exclusão) é envio manual: rodapé "atendimento, não propaganda".
+  const manual = !!l.origem && l.origem !== "venda" && l.origem !== "automatico";
   return montarEmail(l.conteudo, idioma, { nome: l.nome, email: l.para, link: cfg.appUrl, whatsapp: cfg.whatsapp, suporteEmail: cfg.responderPara, manual });
 }
 
-export interface ResumoFila { enviados: number; falhas: number; adiados: number; ids: number[] }
+export interface ResumoFila { enviados: number; falhas: number; adiados: number; cancelados: number; ids: number[] }
 
 type Fetch = typeof fetch;
 
@@ -164,7 +166,7 @@ type Fetch = typeof fetch;
  * o item volta para a fila e espera o dia (UTC) ou o mês seguinte. Nunca lança.
  */
 export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: number[]; limite?: number; f?: Fetch; agora?: Date } = {}): Promise<ResumoFila> {
-  const resumo: ResumoFila = { enviados: 0, falhas: 0, adiados: 0, ids: [] };
+  const resumo: ResumoFila = { enviados: 0, falhas: 0, adiados: 0, cancelados: 0, ids: [] };
   if (!cfg.apiKey) return resumo; // sem chave: tudo fica na fila até o secret existir
   const { data: linhas, error } = await sb.rpc("email_pegar_fila", { _limite: opts.limite ?? 10, _ids: opts.ids?.length ? opts.ids : null });
   if (error) { console.error("[email] fila:", error.code ?? error.message); return resumo; }
@@ -188,6 +190,13 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
       }).eq("id", l.id);
       await registrarEvento(sb, l.id, "adiado", { motivo: mesEsgotado ? "limite_mensal" : "limite_diario", proxima_tentativa: proxima });
       resumo.adiados++;
+      continue;
+    }
+
+    // Aviso de exclusão: só sai se a pessoa continua sem renovar (quem renovou sai da fila na hora).
+    if (ehModeloAviso(l.tipo) && !(await avisoAindaVale(sb, l.para, agora, l.criado_em))) {
+      await cancelarEnvio(sb, l.id, "renovou_ou_saiu");
+      resumo.cancelados++;
       continue;
     }
 
@@ -223,6 +232,39 @@ export async function processarFila(sb: Supa, cfg: ConfigEmail, opts: { ids?: nu
     if (tentarDeNovo) resumo.adiados++; else resumo.falhas++;
   }
   return resumo;
+}
+
+/**
+ * O aviso de exclusão ainda faz sentido? Só se a limpeza e os avisos continuam ligados, a pessoa ainda tem
+ * cadastro, o acesso continua vencido e o aviso não ficou velho na fila (mais de 3 dias: o texto "em 15 dias"
+ * já estaria errado; o próximo aviso cobre).
+ */
+export async function avisoAindaVale(sb: Supa, email: string, agora: Date = new Date(), criadoEm?: string | null): Promise<boolean> {
+  if (criadoEm && agora.getTime() - Date.parse(criadoEm) > 3 * 86_400_000) return false;
+  const { data: cfg } = await sb.from("limpeza_config").select("apagar_ligado, avisos_ligados").eq("id", 1).maybeSingle();
+  if (!cfg?.apagar_ligado || !cfg?.avisos_ligados) return false;
+  const { data, error } = await sb.from("approved_emails").select("expires_at").eq("email", email.trim().toLowerCase()).maybeSingle();
+  if (error || !data?.expires_at) return false;
+  const fim = Date.parse(data.expires_at);
+  return Number.isFinite(fim) && fim < agora.getTime();
+}
+
+export async function cancelarEnvio(sb: Supa, id: number, motivo: string): Promise<void> {
+  const agora = new Date().toISOString();
+  await sb.from("email_envios").update({ status: "cancelado", erro: motivo, atualizado_em: agora }).eq("id", id);
+  await registrarEvento(sb, id, "cancelado", { motivo }, { ocorreuEm: agora });
+}
+
+/** Renovou/comprou: tira da fila os avisos de exclusão que ainda não saíram. Nunca lança. Devolve quantos. */
+export async function cancelarAvisosPendentes(sb: Supa, email: string): Promise<number> {
+  try {
+    const { data } = await sb.from("email_envios").select("id")
+      .eq("para", email.trim().toLowerCase()).in("tipo", ["aviso_exclusao_15", "aviso_exclusao_7", "aviso_exclusao_1"]).eq("status", "na_fila");
+    for (const l of (data ?? []) as { id: number }[]) await cancelarEnvio(sb, l.id, "renovou");
+    return data?.length ?? 0;
+  } catch {
+    return 0;
+  }
 }
 
 /** Conteúdo para o tipo pedido: modelo (editado ou padrão) ou mensagem livre. */

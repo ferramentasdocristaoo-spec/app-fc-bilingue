@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  aplicarPlanos, autorizarAviso, calcularValidade, chaveDoEvento, iguaisTempoConstante, fimDoDiaBrasilia, lerCompra, normalizarEvento, periodoDoEvento, planosComPeriodo,
+  aplicarPlanos, autorizarAviso, calcularValidade, chaveDoEvento, decidirSuspensao, iguaisTempoConstante, fimDoDiaBrasilia, lerCompra, normalizarEvento, periodoDoEvento, planosComPeriodo,
 } from "../../supabase/functions/purchase-webhook/parse";
 
 // Payload no formato que a KawaiPay dispara (dispatch-webhooks): events[0] + order_bumps/upsells no topo.
@@ -318,5 +318,50 @@ describe("purchase-webhook · suspensão e reativação (KawaiPay 24/12)", () =>
   });
   it("atrasada continua só marcando (sem travar)", () => {
     expect(lerCompra(kawaipay("assinatura_atrasada", {}, { product_sku: "KS10594" })).acao).toBe("manter");
+  });
+  it("status do aviso real (suspended/active, em inglês) e do botão Testar não mudam a ação: vale o evento", () => {
+    expect(lerCompra(kawaipay("assinatura_suspensa", {}, { product_sku: "KS10594", status: "suspended" })).acao).toBe("suspender");
+    expect(lerCompra(kawaipay("assinatura_reativada", {}, { product_sku: "KS10594", status: "active" })).acao).toBe("reativar");
+    expect(lerCompra(kawaipay("assinatura_suspensa", {}, { product_sku: "KS10594", status: "suspensa" })).acao).toBe("suspender");
+    // Evento novo/desconhecido: ignorado (200), nunca quebra.
+    expect(lerCompra(kawaipay("assinatura_pausada_xyz", {}, { product_sku: "KS10594", status: "paid" })).acao).toBe("ignorar");
+  });
+  it("renovação do Asaas chega como compra_aprovada com sale_type renewal: marcada como renovação", () => {
+    expect(lerCompra(kawaipay("compra_aprovada", {}, { sale_type: "renewal", renovacao_numero: 2 })).periodo.renovacao).toBe(true);
+    expect(lerCompra(kawaipay("compra_aprovada", {}, { sale_type: "main", renovacao_numero: 0 })).periodo.renovacao).toBe(false);
+  });
+});
+
+describe("purchase-webhook · suspensão/reativação fora de ordem e repetidas", () => {
+  const agora = new Date("2026-12-24T15:00:00Z");
+  const venceu = "2026-12-21T02:59:59.000Z"; // período pago terminou em 20/12 (Brasília)
+  const suspensa = { status: "suspensa", bloqueado: true, expires_at: venceu };
+  it("suspensão normal (período vencido há 3 dias) trava", () => {
+    expect(decidirSuspensao("suspender", { status: "ativa", bloqueado: false, expires_at: venceu }, "2026-12-20", agora).fazer).toBe("travar");
+    // Validade daqui um pouco à frente da KawaiPay (mês de 31 dias) não impede: o período da KawaiPay venceu.
+    expect(decidirSuspensao("suspender", { status: "atrasada", bloqueado: false, expires_at: "2026-12-26T02:59:59Z" }, "2026-12-20", agora).fazer).toBe("travar");
+    // Sem acesso_valido_ate: trava.
+    expect(decidirSuspensao("suspender", { status: null, bloqueado: false, expires_at: venceu }, null, agora).fazer).toBe("travar");
+  });
+  it("suspensão velha reenviada depois do pagamento não trava quem já pagou", () => {
+    expect(decidirSuspensao("suspender", { status: "ativa", bloqueado: false, expires_at: "2027-01-21T02:59:59Z" }, "2027-01-20", agora))
+      .toEqual({ fazer: "nada", motivo: "periodo_ja_pago" });
+  });
+  it("reembolso/chargeback e bloqueio por outro motivo: suspensão e reativação não mexem", () => {
+    for (const status of ["reembolsada", "chargeback"]) {
+      expect(decidirSuspensao("suspender", { status, bloqueado: true, expires_at: venceu }, "2026-12-20", agora).fazer).toBe("nada");
+      expect(decidirSuspensao("reativar", { status, bloqueado: true, expires_at: venceu }, "2027-01-20", agora).fazer).toBe("nada");
+    }
+    // Reembolso antigo (antes da coluna de status): bloqueado sem status. A suspensão não assume a trava…
+    expect(decidirSuspensao("suspender", { status: null, bloqueado: true, expires_at: venceu }, "2026-12-20", agora).fazer).toBe("nada");
+    // …e a reativação depois não destrava.
+    expect(decidirSuspensao("reativar", { status: null, bloqueado: true, expires_at: venceu }, "2027-01-20", agora).fazer).toBe("so_status");
+  });
+  it("reativada destrava só quem está suspenso; antes da suspensão, só marca ativa", () => {
+    expect(decidirSuspensao("reativar", suspensa, "2027-01-20", agora).fazer).toBe("destravar");
+    expect(decidirSuspensao("reativar", { status: "ativa", bloqueado: false, expires_at: venceu }, "2027-01-20", agora).fazer).toBe("so_status");
+  });
+  it("suspensão repetida de quem já está suspenso: trava de novo (sem efeito) e o e-mail não repete (mudouAcesso)", () => {
+    expect(decidirSuspensao("suspender", suspensa, "2026-12-20", agora).fazer).toBe("travar");
   });
 });

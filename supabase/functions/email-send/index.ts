@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { ehIdioma, ehModeloAuto, IDIOMAS_EMAIL, MODELOS, padrao, validarModelo, AUTOMATICO_PADRAO, type IdiomaEmail, type Modelo } from "../_shared/email/modelos.ts";
+import { ehIdioma, ehModeloAuto, IDIOMAS_EMAIL, MODELOS, MODELOS_VENDA, padrao, validarModelo, AUTOMATICO_PADRAO, type ConteudoEnvio, type IdiomaEmail, type Modelo } from "../_shared/email/modelos.ts";
+import { extrasDoCliente, mandarAvisosExclusao } from "../_shared/email/avisos.ts";
 import { conteudoDoModelo, conteudoPara, enfileirar, lerConfig, lerCota, montarDaLinha, processarFila, registrarEvento, situacaoDoEndereco, type LinhaEnvio } from "../_shared/email/fila.ts";
 import { MOTIVOS_MANUAIS, motivoManual } from "../_shared/email/motivos.ts";
 import { consultarResend } from "../_shared/email/resend.ts";
@@ -17,6 +18,7 @@ import { AINDA_MUDA, avancar, emailValido, statusDoEvento } from "../_shared/ema
 //   reenviar   { id, obs?, chave, confirmarSpam? }   manda de novo (modelo de venda sai com o texto atual)
 //   Endereço que marcou um e-mail nosso como spam: envio manual só com confirmarSpam=true (409 marcado_spam).
 //   processar  {}                                   tenta agora o que está na fila
+//   (agendador, com x-email-cron) processar · avisos_exclusao (avisos 15/7/1 dia antes da exclusão, 24/12/2026)
 //   modelos    {}                                   modelos (editados ou padrão) + automáticos
 //   salvar_modelo { modelo, idioma, assunto, titulo, texto, botao } · restaurar_modelo { modelo, idioma }
 //   automatico { modelo, ativo }
@@ -77,7 +79,15 @@ Deno.serve(async (req) => {
     // Agendador (pg_cron, a cada minuto): só pode "processar" a fila, com o segredo EMAIL_CRON_SECRET.
     const segredoCron = Deno.env.get("EMAIL_CRON_SECRET") ?? "";
     const cron = req.headers.get("x-email-cron") ?? "";
-    if (body?.acao === "processar" && segredoCron.length >= 24 && cron.length === segredoCron.length && iguais(cron, segredoCron)) {
+    const doAgendador = segredoCron.length >= 24 && cron.length === segredoCron.length && iguais(cron, segredoCron);
+    // Avisos antes da exclusão (24/12/2026): uma vez por dia, pelo agendador fc-limpeza-diaria (só com
+    // limpeza_config.avisos_ligados; a lista vem vazia se estiver desligado).
+    if (body?.acao === "avisos_exclusao" && doAgendador) {
+      const r = await mandarAvisosExclusao(sb, cfg);
+      console.log(`[email-send] avisos de exclusão: ${r.pendentes} pendente(s), ${r.enfileirados} novo(s), ${r.enviados} enviado(s), ${r.repetidos} já avisado(s), ${r.erros} erro(s)`);
+      return json({ ok: true, ...r });
+    }
+    if (body?.acao === "processar" && doAgendador) {
       const r = await processarFila(sb, cfg, { limite: 20 });
       if (r.ids.length) console.log(`[email-send] agendador: ${r.enviados} enviado(s), ${r.adiados} adiado(s), ${r.falhas} falha(s)`);
       return json({ ok: true, ...r });
@@ -96,7 +106,11 @@ Deno.serve(async (req) => {
       ]);
       const automaticos = { ...AUTOMATICO_PADRAO };
       for (const a of auto.data ?? []) if (ehModeloAuto(a.modelo)) automaticos[a.modelo] = !!a.ativo;
+      // Limpeza de quem não renovou (24/12/2026): só mostra se está ligada (a tabela vem do SQL novo).
+      const { data: lc } = await sb.from("limpeza_config").select("apagar_ligado, avisos_ligados, dias").eq("id", 1).maybeSingle();
+      const limpeza = lc ? { apagar: !!lc.apagar_ligado, avisos: !!lc.avisos_ligados, dias: Number(lc.dias) || 30 } : null;
       return json({
+        limpeza,
         ok: true, configurado: !!cfg.apiKey, webhook: !!Deno.env.get("RESEND_WEBHOOK_SECRET"),
         remetente: cfg.de, responderPara: cfg.responderPara, appUrl: cfg.appUrl,
         cota, fila: fila.count ?? 0, falhas7d: falhas.count ?? 0, automaticos,
@@ -183,10 +197,11 @@ Deno.serve(async (req) => {
         if (!emailValido(para)) return json({ ok: false, error: "email_invalido" }, 400);
         const tipo: Modelo = body.tipo === "livre" || ehModeloAuto(body.tipo) ? body.tipo : "livre";
         const idioma: IdiomaEmail = ehIdioma(body.idioma) ? body.idioma : "pt-BR";
-        let conteudo = await conteudoPara(sb, tipo, idioma, { assunto: String(body.assunto ?? ""), texto: String(body.texto ?? ""), comBotao: !!body.comBotao });
+        let conteudo: ConteudoEnvio = await conteudoPara(sb, tipo, idioma, { assunto: String(body.assunto ?? ""), texto: String(body.texto ?? ""), comBotao: !!body.comBotao });
         const v = validarModelo(conteudo);
         if (!v.ok) return json({ ok: false, error: v.erro }, 400);
-        conteudo = v.modelo;
+        // Modelo com dados da assinatura (validade, link do plano): completa com o cadastro da pessoa.
+        conteudo = tipo === "livre" ? v.modelo : { ...v.modelo, ...(await extrasDoCliente(sb, para, tipo, idioma, 30, cfg.whatsapp)) };
         const nome = typeof body.nome === "string" ? body.nome.trim().slice(0, 80) || null : null;
         const motivo = motivoManual(body.motivo, body.obs, admin);
         if (!motivo) return json({ ok: false, error: "sem_motivo" }, 400);
@@ -197,7 +212,11 @@ Deno.serve(async (req) => {
         if (error || !orig) return json({ ok: false, error: "nao_encontrado" }, 404);
         const idioma: IdiomaEmail = ehIdioma(orig.idioma) ? orig.idioma : "pt-BR";
         // E-mail de modelo (ex.: acesso de uma venda) sai com o texto atual do modelo; mensagem livre, igual.
-        const conteudo = ehModeloAuto(orig.tipo) ? await conteudoDoModelo(sb, orig.tipo, idioma) : orig.conteudo;
+        // Link do plano e dados (validade, valor pago) do envio original continuam valendo no reenvio.
+        const o = (orig.conteudo ?? {}) as ConteudoEnvio;
+        const conteudo: ConteudoEnvio = ehModeloAuto(orig.tipo)
+          ? { ...(await conteudoDoModelo(sb, orig.tipo, idioma)), ...(o.link ? { link: o.link } : {}), ...(o.dados ? { dados: o.dados } : {}), ...(o.resumo ? { resumo: o.resumo } : {}) }
+          : o;
         const obs = typeof body.obs === "string" ? body.obs.replace(/\s+/g, " ").trim().slice(0, 200) : "";
         novo = {
           tipo: orig.tipo, origem: "reenvio", idioma, para: orig.para, nome: orig.nome, conteudo, chave: `reenvio:${chave}`, criadoPor: admin, reenvioDe: orig.id,
@@ -254,7 +273,8 @@ Deno.serve(async (req) => {
     }
 
     if (body.acao === "automatico") {
-      if (!ehModeloAuto(body.modelo) || typeof body.ativo !== "boolean") return json({ ok: false, error: "modelo_invalido" }, 400);
+      // Avisos de exclusão não têm liga/desliga aqui: obedecem a limpeza_config.avisos_ligados.
+      if (!(MODELOS_VENDA as readonly string[]).includes(body.modelo) || typeof body.ativo !== "boolean") return json({ ok: false, error: "modelo_invalido" }, 400);
       const { error } = await sb.from("email_automaticos").upsert({ modelo: body.modelo, ativo: body.ativo, atualizado_em: new Date().toISOString() }, { onConflict: "modelo" });
       if (error) return json({ ok: false, error: semTabela(error.code) ? "sem_tabela" : "erro" }, 500);
       return json({ ok: true });

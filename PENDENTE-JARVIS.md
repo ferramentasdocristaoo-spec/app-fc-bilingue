@@ -1,6 +1,20 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
 
+## 2026-12-24 · Revisão do ramo limpeza-avisos (Jafé) — corrigido, nada publicado
+
+Commit `3907cf7` neste ramo: e-mail suspensa/atrasada usa o `payment_url` da KawaiPay (sem ele, WhatsApp; nunca o checkout, que abriria 2ª assinatura); renovação Pix/boleto do Asaas (chega como `compra_aprovada` com `sale_type: renewal`) manda renovação/reativada em vez de boas-vindas; suspensão/reativação fora de ordem não trava reembolso nem quem já estava bloqueado, suspensão velha não trava quem pagou, atrasada não sobrescreve "suspensa". vitest 457/457, build ok, deno check ok. Sessão no Obsidian: `2026-12-24 Revisão limpeza e avisos`.
+**Antes de LIGAR a limpeza (decisão do dono):** (1) avisos 15/7/1 de quem está suspenso ainda vão ao checkout (2ª assinatura); (2) aviso final com status `falhou` conta como avisado; (3) conferir a simulação contra a KawaiPay (pagante com webhook recusado pode entrar na lista); (4) apagar não cancela a assinatura suspensa na KawaiPay.
+
+## 2026-12-24 · Limpeza de quem não renovou + avisos 15/7/1 + e-mails suspensa/reativada (Noé) — PRONTO, nada publicado nem ligado
+
+Ramo `limpeza-avisos` (worktree `wt-email`), sobre `email-resend` 7314ab7 (produção). Sessão no Obsidian: `2026-12-24 Limpeza de quem não renovou e avisos`. Prévia: palco `fc-avisos-exclusao-2026-12-24`.
+- SQL `supabase/migrations/20261224010000_limpeza_e_avisos.sql`: `limpar_clientes_vencidos(30, true)` simula / `(30, false)` apaga; auditoria `limpeza_registros` (hash do e-mail); `limpeza_config` desligada; pg_cron `fc-limpeza-diaria` (09:00 BRT) só simula enquanto desligado. Testado em produção numa transação desfeita (22/22, depois da revisão). Simulação de hoje: **0** a apagar.
+- Avisos 15/7/1 (7 idiomas, botão no checkout do plano da pessoa), renovação com plano/valor/data/validade, suspensa e reativada (ligadas ao publicar), atrasada (desligada).
+- vitest 448/448, build ok, deno check ok. Revisão do code-reviewer aplicada (5872367).
+**Para publicar (com o ok do dono), nesta ordem:** (1) SQL; (2) deploy `purchase-webhook` e `email-send`; (3) merge no `email-resend` + deploy do app; (4) só com outro ok, ligar: `UPDATE public.limpeza_config SET apagar_ligado = true, avisos_ligados = true, avisos_ligados_em = now(), atualizado_em = now(), atualizado_por = 'dono' WHERE id = 1;`
+**Dúvidas do dono:** apagar também quem tem e-book da Livraria? (hoje fica de fora). Suspensa: usar o link da fatura em aberto da KawaiPay em vez de checkout novo, se existir.
+
 ## 2026-12-23 · E-mail do FC no Admin pelo Resend (Noé) — RASCUNHO, nada publicado
 
 Ramo `email-resend` (worktree `wt-email`), sobre a produção 8752c90. Aba E-mail (só envio, tiques, registro de prova, Reenviar, Escrever com motivo, modelos), entrega automática da venda (purchase-webhook só enfileira; falha não afeta o acesso), webhook `email-eventos` (Svix) e agendador pg_cron. Testes 418/418, build ok. Prévia: palco `fc-email-admin-2026-12-23`. Sessão no Obsidian: `2026-12-23 E-mail Resend`.

@@ -1,16 +1,16 @@
 // Status dos envios, cota do Resend e assinatura do webhook (23/12/2026, Noé). Lógica pura, testada no vitest.
 
-export const STATUS = ["na_fila", "enviando", "enviado", "atrasado", "entregue", "aberto", "clicado", "devolvido", "falhou", "spam"] as const;
+export const STATUS = ["na_fila", "enviando", "enviado", "atrasado", "entregue", "aberto", "clicado", "devolvido", "falhou", "spam", "cancelado"] as const;
 export type StatusEnvio = (typeof STATUS)[number];
 
 export const STATUS_ROTULO: Record<StatusEnvio, string> = {
   na_fila: "Na fila", enviando: "Enviando", enviado: "Enviado", atrasado: "Atrasado", entregue: "Entregue",
-  aberto: "Aberto", clicado: "Clicado", devolvido: "Não entregue", falhou: "Falhou", spam: "Marcado como spam",
+  aberto: "Aberto", clicado: "Clicado", devolvido: "Não entregue", falhou: "Falhou", spam: "Marcado como spam", cancelado: "Cancelado (não precisou sair)",
 };
 
 /** Ordem do avanço: um evento atrasado (ex.: "delivered" chegando depois de "opened") não faz o status voltar. */
 const ORDEM: Record<StatusEnvio, number> = {
-  na_fila: 0, enviando: 1, enviado: 2, atrasado: 3, entregue: 4, aberto: 5, clicado: 6, devolvido: 7, falhou: 7, spam: 8,
+  na_fila: 0, enviando: 1, enviado: 2, atrasado: 3, entregue: 4, aberto: 5, clicado: 6, devolvido: 7, falhou: 7, spam: 8, cancelado: 9,
 };
 
 export function avancar(atual: string | null | undefined, novo: StatusEnvio): StatusEnvio {
