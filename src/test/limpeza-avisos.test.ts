@@ -10,13 +10,13 @@ import { exemploDados } from "../components/admin/email-exemplo";
 const DIA = 86_400_000;
 
 describe("link de renovar (checkout certo por plano/idioma/moeda)", () => {
-  it("BR: mensal no 10889, 3/6/12 no 10609 com o plano já escolhido", () => {
-    expect(linkRenovar("KS10874", "br_mensal", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10889?price=0bc546b8-a182-48ba-a674-35124405f880");
+  it("BR: os 4 planos no 10609, cada um com o seu link", () => {
+    expect(linkRenovar("KS10874", "br_mensal", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10609?price=c9346b4c-05d2-4de4-bf26-16863c42d1d9");
     expect(linkRenovar("KS10594", "br_3m", "pt-BR")).toBe("https://app.kawaipay.com/checkout/10609?price=41d9bf29-42ec-40ec-8a51-4585110fbe81");
     expect(linkRenovar("KS10594", "br_6m", "pt-BR")).toContain("10609?price=1f4b4c60");
     expect(linkRenovar("KS10597", "br_12m", "pt-BR")).toContain("10609?price=531a4dfd");
-    // SKU do produto antigo de 1 mês com plano mensal → produto mensal novo
-    expect(linkRenovar("KS10594", "br_mensal", "pt-BR")).toContain("/10889?");
+    // plano mensal → preço mensal do mesmo produto
+    expect(linkRenovar("KS10594", "br_mensal", "pt-BR")).toContain("/10609?price=c9346b4c");
   });
   it("gringa: produto do SKU (moeda da pessoa), senão o do idioma", () => {
     expect(linkRenovar("KS10835", "intl_3m", "en")).toBe("https://app.kawaipay.com/checkout/10850?price=b6d6bdac-7c48-40d3-8654-670cdd69e45d");
@@ -81,7 +81,7 @@ describe("modelos novos nos 7 idiomas", () => {
     expect(e.assunto).toBe("Votre accès à Outils du Chrétien sera supprimé dans 15 jours");
     const um = montarEmail({ ...padrao("aviso_exclusao_1", "pt-BR"), ...extrasDoAviso({ ...p, sku: "KS10874", plan: "br_mensal" }, "pt-BR") }, "pt-BR", { email: p.email });
     expect(um.texto).toContain("Amanhã a sua conta será completamente excluída e você perderá tudo o que deixou salvo no aplicativo.");
-    expect(um.html).toContain("checkout/10889?price=");
+    expect(um.html).toContain("checkout/10609?price=c9346b4c");
   });
   it("link próprio só https (nada de javascript:)", () => {
     const e = montarEmail({ ...padrao("suspensa", "en"), link: "javascript:alert(1)" }, "en", { email: "a@b.com" });

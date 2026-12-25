@@ -10,10 +10,10 @@ const CK = "https://app.kawaipay.com/checkout";
 interface Produto { id: number; moeda: string; precos: Partial<Record<1 | 3 | 6 | 12, string>> }
 
 const P = {
-  br_mensal: { id: 10889, moeda: "BRL", precos: { 1: "0bc546b8-a182-48ba-a674-35124405f880" } },
+  // Brasil: um produto só com os 4 planos (25/12/2026); mensal só no cartão, os outros também no Pix Automático.
   br_planos: {
     id: 10609, moeda: "BRL",
-    precos: { 3: "41d9bf29-42ec-40ec-8a51-4585110fbe81", 6: "1f4b4c60-1a46-4bc8-98ce-70507cd39eba", 12: "531a4dfd-e800-4e88-a764-eec0974c0def" },
+    precos: { 1: "c9346b4c-05d2-4de4-bf26-16863c42d1d9", 3: "41d9bf29-42ec-40ec-8a51-4585110fbe81", 6: "1f4b4c60-1a46-4bc8-98ce-70507cd39eba", 12: "531a4dfd-e800-4e88-a764-eec0974c0def" },
   },
   en_usd: { id: 10849, moeda: "USD", precos: { 1: "6a7d6b5f-17d2-4337-8d02-f5106ee155b8", 3: "4387e450-1901-46c1-9f05-ee2b9962e3fc", 6: "f1a23ff2-f18d-4117-9d8e-8886f9802595", 12: "c6e8c2ba-e558-431c-9eab-0eb5980221d3" } },
   en_gbp: { id: 10850, moeda: "GBP", precos: { 1: "9adfa225-207e-457e-90e0-cecf2b53b235", 3: "b6d6bdac-7c48-40d3-8654-670cdd69e45d", 6: "98e6c3f0-b8da-447a-9140-e34c5c71892e", 12: "3cef9219-204e-403b-9e19-f4b4e54f2907" } },
@@ -25,9 +25,9 @@ const P = {
   it_eur: { id: 10857, moeda: "EUR", precos: { 1: "a0bf5452-d2a4-4d7d-b03d-e6e0f1b6a15b", 3: "6597253a-3dbc-4a58-95f1-7a848635f46b", 6: "a3f83697-51b4-48bd-888a-61758af247c8", 12: "04eec6e6-e884-47ee-ac08-95f1b3b11fd9" } },
 } satisfies Record<string, Produto>;
 
-/** SKU (e id) gravado em approved_emails.sku → produto. Os BR antigos (10610–10612) renovam no 10609. */
+/** SKU (e id) gravado em approved_emails.sku → produto. Os BR antigos (10610–10612 e o mensal 10889) renovam no 10609. */
 const SKU_PRODUTO: Record<string, Produto> = {
-  KS10874: P.br_mensal, "222f90b2-8cc3-4c2c-859b-1fea4974d5e7": P.br_mensal,
+  KS10874: P.br_planos, "222f90b2-8cc3-4c2c-859b-1fea4974d5e7": P.br_planos,
   KS10594: P.br_planos, "2c52d1a5-e569-438c-b358-bc7289f0fba2": P.br_planos,
   KS10595: P.br_planos, "767e7c85-a369-4b9b-a934-d620387c1e6c": P.br_planos,
   KS10596: P.br_planos, "7ea7868a-266b-412b-bc52-bb5e1724ffb1": P.br_planos,
@@ -62,12 +62,8 @@ const ehBr = (plano: string | null | undefined) => String(plano ?? "").startsWit
 
 export function produtoDe(sku: string | null | undefined, plano: string | null | undefined, idioma: IdiomaEmail): Produto {
   const porSku = sku ? SKU_PRODUTO[sku] : undefined;
-  if (porSku) {
-    // O BR tem dois produtos: mensal (10889) e 3/6/12 (10609); o SKU antigo pode ser de outro período.
-    if (porSku.moeda === "BRL") return mesesDoPlano(plano) === 1 ? P.br_mensal : P.br_planos;
-    return porSku;
-  }
-  if (ehBr(plano) || idioma === "pt-BR") return mesesDoPlano(plano) === 1 ? P.br_mensal : P.br_planos;
+  if (porSku) return porSku;
+  if (ehBr(plano) || idioma === "pt-BR") return P.br_planos;
   return PRODUTO_DO_IDIOMA[idioma];
 }
 
