@@ -1,5 +1,8 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+## 2026-12-27 23h40 · RECEITA etapas 1 e 2 NO AR (5a2bda9)
+SQL 1 e 2, função purchase-webhook e importação das vendas antigas: rodados pelo dono (`fc-publicar-receita`). Front: Pages `main` 976409dd (anterior, para voltar: 58f3b8e6 = 9397f0f). **Falta:** eventos extras no webhook da KawaiPay (compra_recusada, pix_gerado, pix_expirado, boleto_gerado, paypal_pendente, paypal_expirado) e o KAWAIPAY_WEBHOOK_TOKEN. Dono decidiu NÃO mudar a política de privacidade (27/12).
+
 ## 2026-12-28 · RECEITA etapas 1 e 2 — ROTEIRO ÚNICO DE PUBLICAÇÃO (Jafé) — nada publicado
 Ramo `receita-admin` (worktree `wt-receita`), commits até `41ed018`. **Sem push, deploy nem SQL em produção.** Este roteiro substitui os "Passos para publicar" de 27/12 (abaixo, só como detalhe). Prévias: palcos `fc-receita-admin-2026-12-27` (etapa 1) e `fc-receita-ficha-2026-12-27` (etapa 2), prints com DADOS DE EXEMPLO.
 
