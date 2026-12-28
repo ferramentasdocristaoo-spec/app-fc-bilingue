@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import * as EX from "../../scripts/receita-exemplo.mjs";
 
 const rpc = vi.fn();
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a), auth: { getSession: async () => ({ data: { session: { user: { id: "dono-1" } } } }) } } }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import ReceitaSection from "@/components/admin/receita/ReceitaSection";
@@ -28,8 +28,8 @@ function responder() {
   });
 }
 
-const abrir = (sub: SubReceita, extra: Partial<{ abrirCliente: (e: string) => void; onIr: (s: SubReceita) => void; clienteEmail: string }> = {}) =>
-  render(<ReceitaSection creds={creds} sub={sub} onIr={extra.onIr ?? vi.fn()} onUnauthorized={vi.fn()} clienteEmail={extra.clienteEmail ?? ""} abrirCliente={extra.abrirCliente ?? vi.fn()} />);
+const abrir = (sub: SubReceita, extra: Partial<{ sessao: boolean; abrirCliente: (e: string) => void; onIr: (s: SubReceita) => void; clienteEmail: string }> = {}) =>
+  render(<ReceitaSection creds={creds} sessao={extra.sessao ?? true} sub={sub} onIr={extra.onIr ?? vi.fn()} onUnauthorized={vi.fn()} clienteEmail={extra.clienteEmail ?? ""} abrirCliente={extra.abrirCliente ?? vi.fn()} />);
 
 describe("setor Receita do Admin", () => {
   beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; responder(); });
@@ -47,6 +47,12 @@ describe("setor Receita do Admin", () => {
     expect(screen.getAllByText(/brutos/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /Ver inadimplentes/ }));
     expect(onIr).toHaveBeenCalledWith("receita-inadimplentes");
+  });
+
+  it("login antigo por senha: a Receita pede a conta de admin e não chama o servidor", async () => {
+    abrir("receita", { sessao: false });
+    expect(screen.getByText("Entre pela conta de admin do app")).toBeInTheDocument();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("Resumo sem dados: estado vazio honesto, sem zeros", async () => {

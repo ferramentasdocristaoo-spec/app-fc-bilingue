@@ -1,5 +1,40 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+## 2026-12-27 · Setor RECEITA no Admin (Jafé) — PRONTO PARA APROVAR, nada publicado
+Ramo `receita-admin` (worktree `wt-receita`, criado de `origin/app-novo` 2b1b63e). **Sem push, sem deploy, sem SQL em produção.** Prévia: palco `fc-receita-admin-2026-12-27` (prints com DADOS DE EXEMPLO).
+
+**O que é:** item "Receita" na lateral do Admin (grupo próprio logo abaixo de Painel) e em destaque na barra do celular (a Jornada foi para o "Mais"). Sub-opções: Resumo ("Está tudo em dia?", recebido hoje/mês/mês passado, receita mensal recorrente, assinantes pagando, em atraso, previsto 7/30 dias, novas × renovações × canceladas, gráfico por dia, divisão por plano/forma/produto), Faturas (filtros + CSV), Mensalidades, Inadimplentes (link da fatura + textos prontos de WhatsApp/e-mail; nada é enviado sozinho), Uso do app (quem paga e não entra há 7/14/30 dias, quem nunca entrou) e Ficha do cliente. Moedas sempre separadas (R$, US$, €, £); valores brutos; contas de teste/admin, acessos à mão e vitalícios ficam fora da receita.
+
+**Como os dados entram:** o `purchase-webhook` passa a chamar `receita_registrar` em segundo plano (`waitUntil`), sem mudar acesso, e-mail ou resposta; se o SQL não existir ou falhar, só aparece "Receita: não gravou…" no log. Cada cobrança é uma linha em `receita_cobrancas` (aviso repetido não soma de novo). Histórico antigo: `scripts/receita-importar.ts` (simula por padrão).
+
+### Passos para publicar (só com o "confirma" do dono), nesta ordem
+1. **SQL** no SQL Editor do Supabase FC-Bilingue (rwyyggtsjbwnwzsnlkgy): colar `supabase/migrations/20261227010000_receita.sql` inteiro. Idempotente, só cria coisas novas. Depois, marcar as contas de teste: `INSERT INTO public.receita_contas_teste (email, motivo) VALUES ('<e-mail de teste>', 'teste') ON CONFLICT DO NOTHING;` (os e-mails de `admin_users` já ficam fora sozinhos).
+2. **Função** `purchase-webhook` (mantém `--no-verify-jwt`): `supabase functions deploy purchase-webhook --project-ref rwyyggtsjbwnwzsnlkgy --no-verify-jwt`. **Atenção:** este ramo saiu do `app-novo` de 26/12; publicar a função a partir de um `app-novo` que já tenha juntos os ramos ainda não publicados que mexem no webhook (`idiomas-com-limpeza`). O diff da Receita no `index.ts` é só a chamada `agendarReceita(raw)` + a função dela; `receita.ts` é novo; `_shared/email/renovar.ts` ganhou `moedaDoProduto`. Conferir no log a próxima venda: "Acesso liberado" (como antes) e "Receita: compra_aprovada KP… → novo".
+3. **Eventos do webhook na KawaiPay** (webhooks "FC- Assinaturas" e "FC- Assinaturas Gringa"): hoje marcam compra_aprovada, assinatura_renovada/atrasada/suspensa/reativada/cancelada, reembolso e chargeback. **Marcar também: `compra_recusada`, `pix_gerado`, `pix_expirado`, `boleto_gerado`, `paypal_pendente`, `paypal_expirado`** (para aparecer recusada / em aberto / não paga). O acesso continua ignorando esses eventos (testado). Não marcar `carrinho_abandonado` (não é cobrança).
+4. **Front** (Pages `app-fc-bilingue`): merge de `receita-admin` no `app-novo`, build e deploy normal. Sem OTA (o Admin é web).
+5. **Importação das vendas antigas:** o Jarvis exporta os produtos do FC (10609–10612, 10849–10857, 10889–10896) com `kawaipay_listar_vendas` (todas as páginas, todos os status, desde o começo) para um JSON (`[{data:[…]}, …]` serve). Depois, na pasta do projeto, com a service_role do FC no ambiente (nunca em arquivo): `npx vite-node scripts/receita-importar.ts -- vendas.json` (SIMULA: mostra novos / já gravados pelo webhook / parecidos) e, se fizer sentido, o mesmo com `--aplicar`. Pode rodar de novo sem somar duas vezes.
+
+### Voltar atrás
+- Front: redeploy do commit anterior do Pages (o item some; nada mais muda).
+- Função: redeploy da versão anterior do `purchase-webhook` (a Receita é só um acréscimo; sem ela o webhook fica igual a hoje).
+- SQL (apaga só o que a Receita criou; acesso não é tocado): bloco "VOLTAR ATRÁS" no fim do `20261227010000_receita.sql`.
+- Eventos marcados na KawaiPay: desmarcar (o webhook antigo já ignora).
+
+### O que a KawaiPay NÃO manda no aviso (o painel mostra "—" ou "bruto", nada inventado)
+- **Moeda** (sai do produto/SKU; produto desconhecido fica "moeda?" e nunca vira real), **adquirente, parcelas, motivo da recusa, taxa da adquirente** (o `net_amount` quase sempre repete o bruto). Adquirente, parcelas, moeda e motivo vêm no relatório de vendas, então aparecem nas vendas importadas. Sugestão para a KawaiPay (não feito): mandar `currency`, `gateway`, `installments` e `refusal_reason` no aviso.
+- **Link de pagamento e vencimento** só vêm em assinatura_atrasada/suspensa. Sem fatura aberta, Inadimplentes oferece o checkout de renovação do plano (a tela avisa).
+- Bumps chegam sem número de pedido próprio: viram cobrança `pedido:item:produto`; se o pedido do bump também for avisado à parte, ele é juntado (mesmo e-mail, produto e até 6 h).
+
+### Suposições / decisões do dono
+1. **Limpeza de 30 dias:** as faturas NÃO são apagadas quando a pessoa é apagada (registro financeiro fica; a limpeza não foi alterada). Decidir se quer anonimizar e-mail/nome/telefone das cobranças de quem foi apagado.
+2. "Receita mensal recorrente" = último valor pago ÷ meses do plano, só de quem está em dia. "Previsto" = quem vence nos próximos 7/30 dias, se todos renovarem.
+3. "Entrar no app" = abrir ferramenta (`usage_logs`).
+4. Renovação que repete o número do pedido da 1ª compra vira cobrança `pedido:rN` (pela `renovacao_numero`).
+5. Importação: plano BR deduzido pelo valor (19,90/49,90/89,90/159,90) quando o export não traz o período; internacionais sem período ficam mensais.
+
+---
+
+
 
 ## 2026-12-24 · Idiomas avulsos no Brasil, order bump de pagamento único (Jafé) — RASCUNHO, nada publicado
 

@@ -106,13 +106,13 @@ try {
   for (const [w, h, tam] of [[390, 844, "celular"], [1440, 900, "computador"]]) {
     for (const tema of ["claro", "escuro"]) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, locale: "pt-BR", timezoneId: "America/Sao_Paulo", isMobile: w < 500, hasTouch: w < 500 });
-      await ctx.addInitScript(({ s, REF, tema }) => {
+      await ctx.addInitScript(({ s, REF, tema, VAZIO }) => {
         localStorage.setItem(`sb-${REF}-auth-token`, s);
         localStorage.setItem("fc-sermon-auth-email", "dono@teste.fc");
         localStorage.setItem("i18nextLng", "pt-BR");
         localStorage.setItem("fc-sermon-theme", tema === "claro" ? "light" : "dark");
-        sessionStorage.setItem("fc-admin-receita-cliente", "daniel.teste@exemplo.com");
-      }, { s: sessao, REF, tema });
+        if (!VAZIO) sessionStorage.setItem("fc-admin-receita-cliente", "daniel.teste@exemplo.com");
+      }, { s: sessao, REF, tema, VAZIO });
       const page = await ctx.newPage();
       const erros = [];
       page.on("pageerror", (e) => erros.push(String(e)));

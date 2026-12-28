@@ -184,12 +184,24 @@ export function textoCobranca(a: Assinante, canal: "whatsapp" | "email"): string
   return `${ola}\n\n${motivo}\n\n${acao}\n\nSe você já pagou, pode desconsiderar este e-mail. Qualquer dúvida, é só responder.\n\nDeus abençoe,\nEquipe Ferramentas do Cristão`;
 }
 
-/** Link do WhatsApp com o texto pronto (abre a conversa; quem envia é o dono). Sem telefone = null. */
-export function linkWhatsapp(telefone: string | null | undefined, texto: string): string | null {
+/**
+ * Link do WhatsApp com o texto pronto (abre a conversa; quem envia é o dono). Sem telefone = null.
+ * Só põe o 55 em cliente do Brasil: número estrangeiro sem código do país vira null (não arrisca mandar o
+ * nome e o valor para um número brasileiro qualquer — revisão de segurança 27/12).
+ */
+export function linkWhatsapp(telefone: string | null | undefined, texto: string, brasil = true): string | null {
   const t = String(telefone ?? "").replace(/\D/g, "");
-  if (t.length < 10) return null;
-  return `https://wa.me/${t.length <= 11 ? `55${t}` : t}?text=${encodeURIComponent(texto)}`;
+  if (t.length < 10 || t.length > 15) return null;
+  let numero: string;
+  if (brasil) numero = t.length <= 11 ? `55${t}` : t;
+  else if (t.length >= 11 && !t.startsWith("0")) numero = t;
+  else return null;
+  return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
 }
+
+/** Cliente do Brasil (plano br_ ou pago em real). */
+export const ehBrasil = (a: Pick<Assinante, "plano" | "ultima_moeda" | "pend_moeda">) =>
+  String(a.plano ?? "").startsWith("br_") || (a.pend_moeda ?? a.ultima_moeda) === "BRL";
 
 // ---------- Uso ----------
 export type FaixaUso = "usa" | "sumiu_7" | "sumiu_14" | "sumiu_30" | "nunca";

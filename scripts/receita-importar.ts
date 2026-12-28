@@ -3,10 +3,12 @@
 // SIMULA POR PADRÃO: mostra quantas entrariam, quantas já existem (o webhook já gravou) e quantas foram puladas,
 // sem gravar nada. Só grava com --aplicar. Pode rodar de novo: nada é somado duas vezes (mesma chave do webhook).
 //
-// Uso (na pasta do projeto; a chave de serviço vem do ambiente e NUNCA é mostrada):
-//   SUPABASE_URL=https://rwyyggtsjbwnwzsnlkgy.supabase.co SUPABASE_SERVICE_ROLE_KEY=… \
-//     npx vite-node scripts/receita-importar.ts -- vendas.json            # simulação
-//   … npx vite-node scripts/receita-importar.ts -- vendas.json --aplicar  # grava
+// Uso (na pasta do projeto; a chave de serviço vem do ambiente e NUNCA é mostrada nem fica no histórico do terminal):
+//   export SUPABASE_URL=https://rwyyggtsjbwnwzsnlkgy.supabase.co
+//   read -s SUPABASE_SERVICE_ROLE_KEY && export SUPABASE_SERVICE_ROLE_KEY   # cola a chave (não aparece)
+//   npx vite-node scripts/receita-importar.ts -- vendas.json            # simulação
+//   npx vite-node scripts/receita-importar.ts -- vendas.json --aplicar  # grava
+//   unset SUPABASE_SERVICE_ROLE_KEY; rm vendas.json                      # o arquivo tem e-mails e telefones
 //
 // vendas.json: lista de vendas no formato do kawaipay_listar_vendas (ou { "data": [...] }, ou várias páginas
 // [{ data: [...] }, …]). Só produtos do FC (10609–10612, 10849–10857, 10889–10896).

@@ -36,6 +36,13 @@ describe("aviso da KawaiPay → lançamento da receita", () => {
     const l = lancamentoDoAviso(aviso("assinatura_suspensa", { payment_url: "https://www.asaas.com/i/exemplo", due_date: "2026-12-20" }))!;
     expect(l).toMatchObject({ classe: "suspensao", link_pagamento: "https://www.asaas.com/i/exemplo", vence_em: "2026-12-20" });
     expect(lancamentoDoAviso(aviso("assinatura_atrasada", { payment_url: "javascript:alert(1)" }))!.link_pagamento).toBeNull();
+    // Domínio fora das adquirentes (aviso forjado com site de golpe) não entra.
+    for (const u of ["https://kawaipay-fatura.site/x", "https://asaas.com.golpe.net/i/1", "https://evilasaas.com/i/1"]) {
+      expect(lancamentoDoAviso(aviso("assinatura_atrasada", { payment_url: u }))!.link_pagamento, u).toBeNull();
+    }
+    for (const u of ["https://invoice.stripe.com/i/acct_1/abc", "https://www.mercadopago.com.br/subscriptions/x", "https://api.pagar.me/core/v5/x"]) {
+      expect(lancamentoDoAviso(aviso("assinatura_atrasada", { payment_url: u }))!.link_pagamento, u).toBe(u);
+    }
   });
 
   it("eventos que hoje o acesso ignora viram cobrança (recusa, Pix gerado e expirado); carrinho não", () => {

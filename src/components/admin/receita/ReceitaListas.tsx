@@ -5,7 +5,7 @@ import { Esqueleto, Kpi, Vazio, fmt } from "../admin-ui";
 import { AvisoBruto, ErroCartao, Pill, Valores } from "./ReceitaComum";
 import { ErroReceita, lerAssinantes, lerFaturas, lerUso, type Creds, type Falha, type FiltroFaturas, type PaginaFaturas } from "./receita-dados";
 import {
-  csvDasFaturas, dataBr, diaBr, dinheiro, ehInadimplente, faixaDeUso, haQuanto, linkParaPagar, linkWhatsapp, nomeForma, nomePlano, pagaAgora, porMoeda,
+  csvDasFaturas, dataBr, diaBr, dinheiro, ehBrasil, ehInadimplente, faixaDeUso, haQuanto, linkParaPagar, linkWhatsapp, nomeForma, nomePlano, pagaAgora, porMoeda,
   quantoDeve, ROTULO_FAIXA, ROTULO_SITUACAO, ROTULO_STATUS, ROTULO_TIPO, textoCobranca, TOM_SITUACAO, TOM_STATUS,
   type Assinante, type Cobranca, type FaixaUso,
 } from "./receita-util";
@@ -284,7 +284,7 @@ export function InadimplentesView(c: Comum) {
 function CartaoDevedor({ a, abrir }: { a: Assinante; abrir: () => void }) {
   const deve = quantoDeve(a);
   const link = linkParaPagar(a);
-  const zap = linkWhatsapp(a.telefone, textoCobranca(a, "whatsapp"));
+  const zap = linkWhatsapp(a.telefone, textoCobranca(a, "whatsapp"), ehBrasil(a));
   return (
     <article className="adm-card adm-rc-devedor">
       <div className="adm-rc-dev-topo">

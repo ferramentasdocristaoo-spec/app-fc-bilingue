@@ -26,11 +26,19 @@ let cacheAssinantes: { em: number; email: string; dados: Assinante[] } | null = 
 
 export const lerResumo = (c: Creds) => chamar<Resumo>("admin_receita_resumo", c);
 
+/** Guarda 2 min por conta da sessão (id do usuário): trocar de conta na mesma aba não reaproveita a lista. */
 export async function lerAssinantes(c: Creds, forcar = false): Promise<Assinante[]> {
-  if (!forcar && cacheAssinantes && cacheAssinantes.email === c._admin_email && Date.now() - cacheAssinantes.em < CACHE_MS) return cacheAssinantes.dados;
-  const dados = (await chamar<Assinante[]>("admin_receita_assinantes", c)) ?? [];
-  cacheAssinantes = { em: Date.now(), email: c._admin_email, dados };
-  return dados;
+  const { data } = await supabase.auth.getSession();
+  const dono = data.session?.user?.id ?? "";
+  if (!forcar && dono && cacheAssinantes && cacheAssinantes.email === dono && Date.now() - cacheAssinantes.em < CACHE_MS) return cacheAssinantes.dados;
+  try {
+    const dados = (await chamar<Assinante[]>("admin_receita_assinantes", c)) ?? [];
+    cacheAssinantes = dono ? { em: Date.now(), email: dono, dados } : null;
+    return dados;
+  } catch (e) {
+    cacheAssinantes = null;
+    throw e;
+  }
 }
 
 export interface FiltroFaturas { status: string; de: string | null; ate: string | null; moeda: string | null; busca: string }

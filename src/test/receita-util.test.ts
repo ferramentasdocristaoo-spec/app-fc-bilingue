@@ -88,6 +88,9 @@ describe("inadimplentes", () => {
     expect(t).toContain("https://www.asaas.com/i/abc");
     expect(linkWhatsapp("(11) 90000-0000", "oi")).toBe("https://wa.me/5511900000000?text=oi");
     expect(linkWhatsapp("", "oi")).toBeNull();
+    // Estrangeiro: nunca ganha 55; sem código do país, não abre.
+    expect(linkWhatsapp("2025550123", "oi", false)).toBeNull();
+    expect(linkWhatsapp("12025550123", "oi", false)).toBe("https://wa.me/12025550123?text=oi");
     expect(textoCobranca(pessoa({ nome: null }), "email")).toMatch(/^Olá!/);
   });
 });

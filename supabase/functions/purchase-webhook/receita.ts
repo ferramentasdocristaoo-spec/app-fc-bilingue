@@ -91,7 +91,12 @@ function mesesDo(d: Obj): number | null {
 
 const dia = (v: unknown): string | null => (/^\d{4}-\d{2}-\d{2}/.test(str(v)) ? str(v).slice(0, 10) : null);
 const quando = (v: unknown): string | null => { const s = str(v); return s && !Number.isNaN(Date.parse(s)) ? new Date(s).toISOString() : null; };
-const linkHttps = (v: unknown): string | null => (/^https:\/\/[^\s"'<>]+$/.test(str(v)) ? str(v) : null);
+/**
+ * Link da fatura aberta: só https e só das adquirentes que a KawaiPay usa (Asaas, Stripe, Pagar.me, Mercado Pago).
+ * O dono manda esse link ao cliente; um aviso forjado não pode pôr um site qualquer ali (revisão de segurança 27/12).
+ */
+export const LINK_FATURA = /^https:\/\/([a-z0-9-]+\.)*(asaas\.com|stripe\.com|pagar\.me|mercadopago\.com|mercadopago\.com\.br|mercadopago\.com\.ar|kawaipay\.com)(\/[^\s"'<>]*)?$/;
+const linkHttps = (v: unknown): string | null => (LINK_FATURA.test(str(v)) ? str(v) : null);
 
 function utmDe(d: Obj): Record<string, string> {
   const utm: Record<string, string> = {};

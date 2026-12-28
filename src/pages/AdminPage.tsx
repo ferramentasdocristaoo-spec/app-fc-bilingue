@@ -304,7 +304,7 @@ const AdminPage = () => {
       case "sermons": return <SermonsSection />;
       case "cache": return <CacheSection creds={creds} />;
       default:
-        return <ReceitaSection creds={creds} sub={tab} onIr={(s) => ir(s)} onUnauthorized={handleUnauthorized} clienteEmail={clienteEmail} abrirCliente={abrirCliente} />;
+        return <ReceitaSection creds={creds} sub={tab} onIr={(s) => ir(s)} onUnauthorized={handleUnauthorized} clienteEmail={clienteEmail} abrirCliente={abrirCliente} sessao={!!sessaoEmail} />;
     }
   };
 

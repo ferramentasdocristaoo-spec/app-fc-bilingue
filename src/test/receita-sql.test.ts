@@ -242,9 +242,14 @@ describe("leitura do Admin", () => {
     expect(u.ferramentas.map((x) => x.ferramenta).sort()).toEqual(["Bíblia", "Oficina"]);
   });
 
-  it("login antigo (e-mail + senha) também lê", async () => {
-    const r = await como<{ v: { tem_dados: boolean } }>("anon", null, "SELECT public.admin_receita_resumo('dono@fc.test', 'senha-certa') AS v");
-    expect(r[0].v.tem_dados).toBe(true);
+  it("login antigo (e-mail + senha certa) NÃO abre a Receita: só a sessão de admin", async () => {
+    await expect(como("anon", null, "SELECT public.admin_receita_resumo('dono@fc.test', 'senha-certa') AS v")).rejects.toThrow(/permission denied/);
+    await expect(como("authenticated", CLIENTE, "SELECT public.admin_receita_resumo('dono@fc.test', 'senha-certa') AS v")).rejects.toThrow(/unauthorized/);
+  });
+
+  it("link de fatura de domínio estranho não é gravado", async () => {
+    await registrar({ classe: "atraso", email: "zeca@fc.test", assinatura: "sub-zeca", candidatos: ["KS10594"], valor: 19.9, valido_ate: dia(-1), link_pagamento: "https://asaas.com.golpe.net/i/1" });
+    expect((await cobranca("lower(email) = 'zeca@fc.test'"))[0].link_pagamento).toBeNull();
   });
 });
 
@@ -258,10 +263,10 @@ describe("permissões: ninguém além do admin lê nada", () => {
   ];
   it("anônimo e cliente logado recebem 'unauthorized' nas RPCs (senha errada também)", async () => {
     for (const sql of RPCS) {
-      await expect(como("anon", null, sql), sql).rejects.toThrow(/unauthorized/);
+      await expect(como("anon", null, sql), sql).rejects.toThrow(/permission denied/);
       await expect(como("authenticated", CLIENTE, sql), sql).rejects.toThrow(/unauthorized/);
     }
-    await expect(como("anon", null, "SELECT public.admin_receita_resumo('dono@fc.test', 'errada')")).rejects.toThrow(/unauthorized/);
+    await expect(como("anon", null, "SELECT public.admin_receita_resumo('dono@fc.test', 'errada')")).rejects.toThrow(/permission denied/);
   });
 
   it("tabelas fechadas para anon e authenticated (nem o admin lê direto: só pelas RPCs)", async () => {
@@ -277,6 +282,8 @@ describe("permissões: ninguém além do admin lê nada", () => {
     for (const papel of ["anon", "authenticated"] as const) {
       await expect(como(papel, papel === "authenticated" ? DONO : null, "SELECT public.receita_registrar('{}'::jsonb, false)")).rejects.toThrow(/permission denied/);
       await expect(como(papel, null, "SELECT * FROM public.receita_assinantes_base()")).rejects.toThrow(/permission denied/);
+      await expect(como(papel, null, "SELECT public.receita_num('1')")).rejects.toThrow(/permission denied/);
+      await expect(como(papel, null, "SELECT nextval('public.receita_cobrancas_id_seq')")).rejects.toThrow(/permission denied/);
       await expect(como(papel, null, "SELECT public.receita_eh_teste('x@fc.test')")).rejects.toThrow(/permission denied/);
     }
   });

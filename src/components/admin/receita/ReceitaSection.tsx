@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, RefreshCw, TriangleAlert, TrendingUp, Users, Wallet } from "lucide-react";
-import { EsqueletoKpis, Kpi, SectionHead, fmt } from "../admin-ui";
+import { EsqueletoKpis, Kpi, SectionHead, Vazio, fmt } from "../admin-ui";
 import { AvisoBruto, ErroCartao, Pill, SUBS, SubNav, Valores, type SubReceita } from "./ReceitaComum";
 import { lerResumo, ErroReceita, type Creds, type Falha } from "./receita-dados";
 import { dataBr, dinheiro, fraseDoDia, haQuanto, nomeForma, nomePlano, nomeProduto, porMoeda, type Divisao, type MoedaResumo, type Resumo } from "./receita-util";
@@ -15,12 +15,22 @@ interface Props {
   onUnauthorized: () => void;
   clienteEmail: string;
   abrirCliente: (email: string) => void;
+  /** Entrou pela conta de admin do app (sessão conferida no servidor). O login antigo por senha não abre a Receita. */
+  sessao: boolean;
 }
 
 /** Setor Receita do Admin (27/12/2026, Jafé). Resposta antes do detalhe; número grande; linguagem simples. */
 const ReceitaSection = (p: Props) => {
   const info = SUBS.find((s) => s.id === p.sub)!;
   const comum = { creds: p.creds, onUnauthorized: p.onUnauthorized, abrirCliente: p.abrirCliente };
+  if (!p.sessao) {
+    return (
+      <div className="adm-rc">
+        <SectionHead eyebrow="Receita" title="Receita" />
+        <div className="adm-card"><Vazio titulo="Entre pela conta de admin do app" texto="A Receita mostra nomes, telefones e valores dos clientes, por isso só abre quando você entra no app com a sua conta de admin (não com a senha antiga do painel). Abra o app, entre com a sua conta e toque em Admin." /></div>
+      </div>
+    );
+  }
   return (
     <div className="adm-rc">
       <SubNav atual={p.sub} onIr={p.onIr} />
@@ -88,24 +98,27 @@ function ResumoView({ creds, onUnauthorized, onIr }: { creds: Creds; onUnauthori
           {r && r.tem_dados && (
             <>
               <div className="adm-kpis adm-rc-kpis">
-                <Kpi icon={Wallet} label="Recebido neste mês" wide hint={<>
-                  Hoje: <b>{lista((x) => x.hoje).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}</b><br />
-                  Mês passado inteiro: {lista((x) => x.mes_passado).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}<br />
-                  Mês passado até o mesmo dia: {lista((x) => x.mes_passado_ate_hoje).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}
-                  {m.some((x) => x.devolvido_mes > 0) && <><br />Devolvido neste mês (reembolso/contestação): {lista((x) => x.devolvido_mes).map((x) => dinheiro(x.valor, x.moeda)).join(" · ")}</>}
-                </>}>
+                <Kpi icon={Wallet} label="Recebido neste mês" wide>
                   <Valores grande lista={lista((x) => x.mes)} />
+                  <span className="adm-kpi-hint">
+                    Hoje: <b>{lista((x) => x.hoje).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}</b><br />
+                    Mês passado até o mesmo dia: {lista((x) => x.mes_passado_ate_hoje).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}<br />
+                    Mês passado inteiro: {lista((x) => x.mes_passado).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}
+                    {m.some((x) => x.devolvido_mes > 0) && <><br />Devolvido neste mês (reembolso/contestação): {lista((x) => x.devolvido_mes).map((x) => dinheiro(x.valor, x.moeda)).join(" · ")}</>}
+                  </span>
                 </Kpi>
-                <Kpi icon={TrendingUp} label="Receita mensal recorrente" hint="Quanto entra por mês, em média, se todo mundo renovar. Planos de 3, 6 e 12 meses entram divididos pelos meses (anual de R$ 159,90 conta R$ 13,33 por mês).">
+                <Kpi icon={TrendingUp} label="Receita mensal recorrente">
                   <Valores grande lista={lista((x) => x.mrr)} />
+                  <span className="adm-kpi-hint">Quanto entra por mês, em média, se todo mundo renovar. Planos de 3, 6 e 12 meses entram divididos pelos meses (anual de R$ 159,90 conta R$ 13,33 por mês).</span>
                 </Kpi>
                 <Kpi icon={Users} label="Assinantes pagando" value={fmt(r.assinantes.ativos)} onClick={() => onIr("receita-mensalidades")}
                   hint={`${fmt(r.assinantes.em_dia)} em dia · ${fmt(r.assinantes.vence_logo)} vencem em 7 dias`} />
                 <Kpi icon={TriangleAlert} label="Em atraso" value={fmt(r.assinantes.atrasados + r.assinantes.suspensos)} onClick={() => onIr("receita-inadimplentes")}
                   hint={<>Faltam {lista((x) => x.atraso_valor).map((x) => dinheiro(x.valor, x.moeda)).join(" · ") || "R$ 0,00"}{r.assinantes.suspensos ? <><br />{fmt(r.assinantes.suspensos)} com acesso pausado</> : null}</>} />
-                <Kpi icon={CalendarClock} label="Previsto para receber" hint="Renovações que vencem no período, se todos pagarem.">
+                <Kpi icon={CalendarClock} label="Previsto para receber">
                   <span className="adm-rc-prev"><span>Próximos 7 dias</span><Valores lista={lista((x) => x.previsto_7)} /></span>
                   <span className="adm-rc-prev"><span>Próximos 30 dias</span><Valores lista={lista((x) => x.previsto_30)} /></span>
+                  <span className="adm-kpi-hint">Renovações que vencem no período, se todos pagarem.</span>
                 </Kpi>
               </div>
 

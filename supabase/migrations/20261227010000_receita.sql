@@ -11,7 +11,9 @@
 --  3) receita_contas_teste: e-mails que não contam como receita (contas de teste/dono). admin_users também não conta.
 --  4) receita_registrar(_l, _simular): grava um lançamento (o purchase-webhook e a importação usam a mesma).
 --     Só service_role. Nunca mexe em approved_emails: liberação de acesso continua só no webhook, como antes.
---  5) RPCs do Admin (admin_receita_*): leitura só para admin (verify_admin: sessão de admin ou e-mail+senha).
+--  5) RPCs do Admin (admin_receita_*): leitura SÓ pela sessão de admin conferida no servidor (is_session_admin:
+--     conta do app com e-mail confirmado e ligada a admin_users.user_id). O login antigo por senha NÃO abre a
+--     Receita (revisão de segurança 27/12: senha testável à vontade com a anon key abriria nome/telefone/valores).
 --
 -- Valores: o aviso da KawaiPay manda o valor BRUTO (amount). Taxa da adquirente não vem: nada é descontado
 -- e o painel diz "bruto". A moeda não vem no aviso: sai do produto (SKU) — ver receita.ts no webhook.
@@ -175,7 +177,9 @@ DECLARE
   v_liquido numeric := public.receita_num(_l->>'valor_liquido');
   v_moeda text := CASE WHEN upper(_l->>'moeda') ~ '^[A-Z]{3}$' THEN upper(_l->>'moeda') END;
   v_origem text := CASE WHEN _l->>'origem' = 'importacao' THEN 'importacao' ELSE 'webhook' END;
-  v_link text := CASE WHEN _l->>'link_pagamento' ~ '^https://[^\s"''<>]+$' THEN left(_l->>'link_pagamento', 500) END;
+  -- Só fatura das adquirentes que a KawaiPay usa (o dono manda este link ao cliente: nada de domínio qualquer).
+  v_link text := CASE WHEN _l->>'link_pagamento' ~ '^https://([a-z0-9-]+\.)*(asaas\.com|stripe\.com|pagar\.me|mercadopago\.com|mercadopago\.com\.br|mercadopago\.com\.ar|kawaipay\.com)(/[^\s"''<>]*)?$'
+                      THEN left(_l->>'link_pagamento', 500) END;
   v_cands text[] := ARRAY(SELECT left(x, 80) FROM jsonb_array_elements_text(
                       CASE WHEN jsonb_typeof(_l->'candidatos') = 'array' THEN _l->'candidatos' ELSE '[]'::jsonb END) x
                       WHERE btrim(x) <> '');
@@ -417,13 +421,18 @@ $$;
 REVOKE ALL ON FUNCTION public.receita_registrar(jsonb, boolean) FROM public, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.receita_registrar(jsonb, boolean) TO service_role;
 REVOKE ALL ON FUNCTION public.receita_eh_teste(text) FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.receita_ts(text), public.receita_dia(text), public.receita_num(text), public.receita_peso(text) FROM public, anon, authenticated;
+REVOKE ALL ON SEQUENCE public.receita_cobrancas_id_seq, public.receita_eventos_id_seq FROM anon, authenticated;
+-- Uso por pessoa (último acesso, dias ativos): o índice antigo é só por e-mail.
+CREATE INDEX IF NOT EXISTS usage_logs_email_created_idx ON public.usage_logs (email, created_at DESC);
 
 -- ---------- 5) Leitura: base de assinantes (uma linha por e-mail) ----------
 -- Situação: teste | vitalicio (sem validade) | cancelado (cancelou/reembolso/chargeback) | suspenso | bloqueado (à mão)
 --           | atrasado (pendência aberta ou status atrasada) | vencido (passou da validade sem renovar)
 --           | vence_logo (até 7 dias) | em_dia.
 -- origem_acesso: pago (há cobrança paga registrada) | vitalicio | sem_registro (liberado à mão ou pago antes do histórico).
-CREATE OR REPLACE FUNCTION public.receita_assinantes_base()
+DROP FUNCTION IF EXISTS public.receita_assinantes_base();
+CREATE OR REPLACE FUNCTION public.receita_assinantes_base(_so_email text DEFAULT NULL)
 RETURNS TABLE (
   email text, plano text, sku text, expires_at timestamptz, bloqueado boolean, assinatura_status text, desde timestamptz,
   idiomas_liberados boolean, idiomas_extras text[], teste boolean, origem_acesso text, situacao text,
@@ -438,6 +447,7 @@ AS $$
     SELECT DISTINCT ON (lower(a.email)) lower(a.email) AS email, a.plan, a.sku, a.expires_at, a.bloqueado, a.created_at,
            to_jsonb(a) AS j
       FROM public.approved_emails a
+     WHERE _so_email IS NULL OR lower(a.email) = _so_email
      ORDER BY lower(a.email), a.expires_at DESC NULLS FIRST
   ),
   pagas AS (
@@ -465,7 +475,7 @@ AS $$
     SELECT u.email, max(u.created_at) AS ultimo,
            count(*) FILTER (WHERE u.created_at >= now() - interval '30 days')::integer AS n30,
            count(DISTINCT (u.created_at AT TIME ZONE 'America/Sao_Paulo')::date) FILTER (WHERE u.created_at >= now() - interval '30 days')::integer AS d30
-      FROM public.usage_logs u GROUP BY u.email
+      FROM public.usage_logs u WHERE _so_email IS NULL OR u.email = _so_email GROUP BY u.email
   )
   SELECT a.email, a.plan, a.sku, a.expires_at, a.bloqueado, a.j->>'assinatura_status', a.created_at,
          coalesce((a.j->>'idiomas_liberados')::boolean, false),
@@ -497,7 +507,7 @@ AS $$
     LEFT JOIN pend pe ON pe.email = a.email
     LEFT JOIN uso u ON u.email = a.email;
 $$;
-REVOKE ALL ON FUNCTION public.receita_assinantes_base() FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION public.receita_assinantes_base(text) FROM public, anon, authenticated;
 
 -- ---------- 6) RPCs do Admin ----------
 -- Resumo: tudo separado por moeda; contas de teste fora (aparecem só como contagem).
@@ -512,7 +522,7 @@ DECLARE
   v_mes_ant date := (date_trunc('month', (now() AT TIME ZONE 'America/Sao_Paulo')::date) - interval '1 month')::date;
   v_saida jsonb;
 BEGIN
-  IF NOT public.verify_admin(_admin_email, _admin_password) THEN RAISE EXCEPTION 'unauthorized'; END IF;
+  IF NOT public.is_session_admin() THEN RAISE EXCEPTION 'unauthorized'; END IF;
 
   WITH rc AS (SELECT c.* FROM public.receita_cobrancas c WHERE NOT public.receita_eh_teste(c.email)),
        ra AS MATERIALIZED (SELECT * FROM public.receita_assinantes_base())
@@ -586,7 +596,7 @@ DECLARE
   v jsonb;
   v_busca text := lower(btrim(coalesce(_busca, '')));
 BEGIN
-  IF NOT public.verify_admin(_admin_email, _admin_password) THEN RAISE EXCEPTION 'unauthorized'; END IF;
+  IF NOT public.is_session_admin() THEN RAISE EXCEPTION 'unauthorized'; END IF;
   WITH f AS (
     SELECT c.*, (coalesce(c.paga_em, c.criada_em) AT TIME ZONE 'America/Sao_Paulo')::date AS dia, public.receita_eh_teste(c.email) AS teste
       FROM public.receita_cobrancas c
@@ -594,7 +604,7 @@ BEGIN
             OR (_status = 'vencida' AND c.status IN ('vencida', 'expirada'))
             OR c.status = _status)
        AND (_moeda IS NULL OR _moeda = '' OR c.moeda IS NOT DISTINCT FROM upper(_moeda))
-       AND (v_busca = '' OR lower(c.email) LIKE '%' || v_busca || '%' OR lower(coalesce(c.nome, '')) LIKE '%' || v_busca || '%'
+       AND (v_busca = '' OR strpos(lower(c.email), v_busca) > 0 OR strpos(lower(coalesce(c.nome, '')), v_busca) > 0
             OR lower(coalesce(c.pedido, '')) = v_busca)
   ), g AS (
     SELECT * FROM f WHERE (_de IS NULL OR f.dia >= _de) AND (_ate IS NULL OR f.dia <= _ate)
@@ -621,7 +631,7 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF NOT public.verify_admin(_admin_email, _admin_password) THEN RAISE EXCEPTION 'unauthorized'; END IF;
+  IF NOT public.is_session_admin() THEN RAISE EXCEPTION 'unauthorized'; END IF;
   RETURN coalesce((SELECT jsonb_agg(to_jsonb(b) ORDER BY b.situacao, b.expires_at NULLS LAST) FROM public.receita_assinantes_base() b), '[]'::jsonb);
 END;
 $$;
@@ -634,7 +644,7 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE v_dias integer := least(greatest(coalesce(_dias, 30), 1), 365);
 BEGIN
-  IF NOT public.verify_admin(_admin_email, _admin_password) THEN RAISE EXCEPTION 'unauthorized'; END IF;
+  IF NOT public.is_session_admin() THEN RAISE EXCEPTION 'unauthorized'; END IF;
   RETURN jsonb_build_object('dias', v_dias, 'ferramentas', coalesce((
     SELECT jsonb_agg(jsonb_build_object('ferramenta', tool, 'usos', n, 'pessoas', p) ORDER BY n DESC) FROM (
       SELECT u.tool, count(*) n, count(DISTINCT u.email) p FROM public.usage_logs u
@@ -655,7 +665,7 @@ DECLARE
   v_emails jsonb := '[]'::jsonb;
   v_push integer := NULL;
 BEGIN
-  IF NOT public.verify_admin(_admin_email, _admin_password) THEN RAISE EXCEPTION 'unauthorized'; END IF;
+  IF NOT public.is_session_admin() THEN RAISE EXCEPTION 'unauthorized'; END IF;
   IF to_regclass('public.email_envios') IS NOT NULL THEN
     EXECUTE 'SELECT coalesce(jsonb_agg(jsonb_build_object(''criado_em'', criado_em, ''tipo'', tipo, ''assunto'', assunto, ''status'', status, ''origem'', origem) ORDER BY criado_em DESC), ''[]''::jsonb)
                FROM (SELECT * FROM public.email_envios WHERE lower(para) = $1 ORDER BY criado_em DESC LIMIT 30) e'
@@ -666,7 +676,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object(
     'email', v_email,
-    'assinante', (SELECT to_jsonb(b) FROM public.receita_assinantes_base() b WHERE b.email = v_email),
+    'assinante', (SELECT to_jsonb(b) FROM public.receita_assinantes_base(v_email) b),
     'cobrancas', coalesce((SELECT jsonb_agg(to_jsonb(c) - 'pedidos_alias' ORDER BY coalesce(c.paga_em, c.criada_em) DESC)
                              FROM public.receita_cobrancas c WHERE lower(c.email) = v_email), '[]'::jsonb),
     'eventos', coalesce((SELECT jsonb_agg(jsonb_build_object('evento', e.evento, 'classe', e.classe, 'ocorreu_em', e.ocorreu_em, 'origem', e.origem) ORDER BY e.ocorreu_em DESC)
@@ -688,12 +698,17 @@ REVOKE ALL ON FUNCTION public.admin_receita_faturas(text, text, text, date, date
 REVOKE ALL ON FUNCTION public.admin_receita_assinantes(text, text) FROM public;
 REVOKE ALL ON FUNCTION public.admin_receita_uso(text, text, integer) FROM public;
 REVOKE ALL ON FUNCTION public.admin_receita_cliente(text, text, text) FROM public;
--- Como as outras admin_*: o login antigo do painel chega como anon (e-mail + senha); a sessão, como authenticated.
-GRANT EXECUTE ON FUNCTION public.admin_receita_resumo(text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_receita_faturas(text, text, text, date, date, text, text, integer, integer) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_receita_assinantes(text, text) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_receita_uso(text, text, integer) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_receita_cliente(text, text, text) TO anon, authenticated;
+-- Só a sessão (authenticated + is_session_admin). Os parâmetros _admin_email/_admin_password ficam pela compatibilidade com o painel.
+REVOKE ALL ON FUNCTION public.admin_receita_resumo(text, text) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_receita_resumo(text, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_receita_faturas(text, text, text, date, date, text, text, integer, integer) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_receita_faturas(text, text, text, date, date, text, text, integer, integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_receita_assinantes(text, text) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_receita_assinantes(text, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_receita_uso(text, text, integer) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_receita_uso(text, text, integer) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_receita_cliente(text, text, text) FROM anon;
+GRANT EXECUTE ON FUNCTION public.admin_receita_cliente(text, text, text) TO authenticated;
 
 COMMIT;
 
@@ -704,6 +719,6 @@ COMMIT;
 -- VOLTAR ATRÁS (apaga só o que esta migração criou; nada de acesso é tocado):
 --   DROP FUNCTION IF EXISTS public.admin_receita_resumo(text, text), public.admin_receita_faturas(text, text, text, date, date, text, text, integer, integer),
 --     public.admin_receita_assinantes(text, text), public.admin_receita_uso(text, text, integer), public.admin_receita_cliente(text, text, text),
---     public.receita_assinantes_base(), public.receita_registrar(jsonb, boolean), public.receita_eh_teste(text), public.receita_peso(text),
+--     public.receita_assinantes_base(text), public.receita_registrar(jsonb, boolean), public.receita_eh_teste(text), public.receita_peso(text),
 --     public.receita_num(text), public.receita_dia(text), public.receita_ts(text);
 --   DROP TABLE IF EXISTS public.receita_eventos, public.receita_cobrancas, public.receita_contas_teste;
