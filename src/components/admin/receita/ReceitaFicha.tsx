@@ -78,7 +78,7 @@ export function FichaView({ creds, onUnauthorized, abrirCliente, email }: { cred
                       hint={ficha.aparelhos_push == null ? "Notificações: —" : `${fmt(ficha.aparelhos_push)} ${ficha.aparelhos_push === 1 ? "aparelho" : "aparelhos"} com notificação`} />
                   </div>
 
-                  {a?.pend_link && <p className="adm-rc-nota">Fatura aberta: <a href={a.pend_link} target="_blank" rel="noopener noreferrer">{a.pend_link}</a></p>}
+                  {a?.pend_link && <p className="adm-rc-nota">Fatura em aberto desta pessoa: <a className="adm-rc-link" href={a.pend_link} target="_blank" rel="noopener noreferrer">abrir a fatura</a></p>}
 
                   <h2 className="adm-sec">Pagamentos e faturas</h2>
                   {ficha.cobrancas.length === 0 ? <div className="adm-card"><Vazio titulo="Nenhum pagamento registrado" texto="Acesso liberado à mão ou pago antes do histórico começar." /></div> : (

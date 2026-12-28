@@ -18,7 +18,7 @@ export const SUBS: { id: SubReceita; label: string; icon: LucideIcon; titulo: st
 
 /** Sub-opções no topo (celular e tablet; no computador elas ficam na lateral). */
 export const SubNav = ({ atual, onIr }: { atual: SubReceita; onIr: (s: SubReceita) => void }) => (
-  <nav className="adm-rc-sub" aria-label="Receita">
+  <nav className="adm-rc-sub overflow-x-auto" aria-label="Receita">
     {SUBS.map((s) => (
       <button key={s.id} type="button" className="adm-chip" aria-current={atual === s.id ? "page" : undefined} onClick={() => onIr(s.id)}>
         <s.icon aria-hidden="true" />{s.label}
