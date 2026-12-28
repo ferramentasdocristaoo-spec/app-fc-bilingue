@@ -26,6 +26,7 @@ import EmailSection from "@/components/admin/EmailSection";
 // A ficha completa vem em pedaço separado (só baixa quando o dono abre uma ficha).
 const FichaCliente = lazy(() => import("@/components/admin/receita/FichaCliente").then((m) => ({ default: m.FichaCliente })));
 import ReceitaSection from "@/components/admin/receita/ReceitaSection";
+import { esquecerChaveReceita } from "@/components/admin/receita/receita-dados";
 import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
 import { Esqueleto, SectionHead } from "@/components/admin/admin-ui";
 import { emailAdminDaSessao, lembrarAdmin } from "@/hooks/use-is-admin";
@@ -231,6 +232,7 @@ const AdminPage = () => {
     lembrarAdmin(null);
     sessionStorage.removeItem(SS_EMAIL);
     sessionStorage.removeItem(SS_PASS);
+    esquecerChaveReceita();
     setAuthed(false);
   };
 
@@ -324,7 +326,7 @@ const AdminPage = () => {
     switch (tab) {
       case "dashboard": return <DashboardSection creds={creds} onIr={ir} />;
       case "analytics": return <AnalyticsSection creds={creds} />;
-      case "users": return <UsersSection creds={creds} onUnauthorized={handleUnauthorized} focarBusca={buscarAssinante} abrirCliente={sessaoEmail ? abrirCliente : undefined} />;
+      case "users": return <UsersSection creds={creds} onUnauthorized={handleUnauthorized} focarBusca={buscarAssinante} abrirCliente={abrirCliente} />;
       case "livraria": return <LibrarySection creds={creds} onUnauthorized={handleUnauthorized} />;
       case "jornada": return <JourneyEditorialSection credentials={creds} />;
       case "notificacoes": return <NotificationsSection creds={creds} onUnauthorized={handleUnauthorized} />;
@@ -332,7 +334,7 @@ const AdminPage = () => {
       case "sermons": return <SermonsSection />;
       case "cache": return <CacheSection creds={creds} />;
       default:
-        return <ReceitaSection creds={creds} sub={tab} onIr={(s) => ir(s)} onUnauthorized={handleUnauthorized} clienteEmail={clienteEmail} abrirCliente={abrirCliente} sessao={!!sessaoEmail} />;
+        return <ReceitaSection creds={creds} sub={tab} onIr={(s) => ir(s)} onUnauthorized={handleUnauthorized} clienteEmail={clienteEmail} abrirCliente={abrirCliente} sessao />;
     }
   };
 
@@ -382,11 +384,11 @@ const AdminPage = () => {
 
         <main className="adm-main" id="adm-conteudo">
           <img className="adm-wm" src={logo} alt="" aria-hidden="true" />
-          <div hidden={ficha !== null && !!sessaoEmail}>
+          <div hidden={ficha !== null}>
             {tab !== "dashboard" && !ehReceita(tab) && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
             {renderSection()}
           </div>
-          {ficha && sessaoEmail && (
+          {ficha && (
             <Suspense fallback={<div className="adm-card"><Esqueleto linhas={8} label="Abrindo a ficha" /></div>}>
               <FichaCliente key={ficha.email} creds={creds} email={ficha.email} onUnauthorized={handleUnauthorized} onVoltar={fecharFicha} />
             </Suspense>
