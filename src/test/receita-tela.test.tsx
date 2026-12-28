@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+// @ts-expect-error módulo .mjs de exemplo (sem tipos), compartilhado com os prints do Chrome
+import * as EX from "../../scripts/receita-exemplo.mjs";
+
+const rpc = vi.fn();
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import ReceitaSection from "@/components/admin/receita/ReceitaSection";
+import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
+
+const creds = { _admin_email: "dono@exemplo.com", _admin_password: "" };
+let vazio = false;
+let semSql = false;
+
+function responder() {
+  rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) => {
+    if (semSql) return { data: null, error: { code: "PGRST202", message: "Could not find the function" } };
+    switch (nome) {
+      case "admin_receita_resumo": return { data: EX.resumo(vazio), error: null };
+      case "admin_receita_assinantes": return { data: EX.assinantes(vazio), error: null };
+      case "admin_receita_faturas": return { data: EX.faturas(args, vazio), error: null };
+      case "admin_receita_uso": return { data: EX.uso(vazio), error: null };
+      case "admin_receita_cliente": return { data: EX.ficha(args._email), error: null };
+      default: return { data: null, error: { message: "?" } };
+    }
+  });
+}
+
+const abrir = (sub: SubReceita, extra: Partial<{ abrirCliente: (e: string) => void; onIr: (s: SubReceita) => void; clienteEmail: string }> = {}) =>
+  render(<ReceitaSection creds={creds} sub={sub} onIr={extra.onIr ?? vi.fn()} onUnauthorized={vi.fn()} clienteEmail={extra.clienteEmail ?? ""} abrirCliente={extra.abrirCliente ?? vi.fn()} />);
+
+describe("setor Receita do Admin", () => {
+  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; responder(); });
+
+  it("Resumo: responde 'está tudo em dia?' antes do detalhe e mostra cada moeda separada", async () => {
+    const onIr = vi.fn();
+    abrir("receita", { onIr });
+    expect(await screen.findByText("Quase: 3 pessoas estão com pagamento atrasado.")).toBeInTheDocument();
+    expect(screen.getByText("R$ 4.870,30")).toBeInTheDocument();
+    expect(screen.getAllByText("US$ 239,70").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("€ 128,70").length).toBeGreaterThan(0);
+    // Nada de soma entre moedas: nenhum valor "misturado".
+    expect(screen.queryByText(/5\.238/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Planos de 3, 6 e 12 meses entram divididos/)).toBeInTheDocument();
+    expect(screen.getAllByText(/brutos/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /Ver inadimplentes/ }));
+    expect(onIr).toHaveBeenCalledWith("receita-inadimplentes");
+  });
+
+  it("Resumo sem dados: estado vazio honesto, sem zeros", async () => {
+    vazio = true;
+    abrir("receita");
+    expect(await screen.findByText("Ainda não há dados de pagamento")).toBeInTheDocument();
+    expect(screen.queryByText("R$ 0,00")).not.toBeInTheDocument();
+  });
+
+  it("SQL ainda não publicado: avisa sem quebrar", async () => {
+    semSql = true;
+    abrir("receita");
+    expect(await screen.findByText("Setor Receita ainda não publicado")).toBeInTheDocument();
+  });
+
+  it("Faturas: filtro por status chama o servidor e a pessoa abre a ficha", async () => {
+    const abrirCliente = vi.fn();
+    abrir("receita-faturas", { abrirCliente });
+    expect(await screen.findByText(/faturas/, { selector: "p" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Recusadas" }));
+    await screen.findAllByText("Recusada");
+    expect(rpc).toHaveBeenLastCalledWith("admin_receita_faturas", expect.objectContaining({ _status: "recusada" }));
+    const linha = screen.getAllByRole("row")[1];
+    fireEvent.click(within(linha).getAllByRole("button")[0]);
+    expect(abrirCliente).toHaveBeenCalled();
+  });
+
+  it("Inadimplentes: atrasados primeiro, link da fatura e texto pronto; nada é enviado", async () => {
+    abrir("receita-inadimplentes");
+    expect(await screen.findByText("Com pagamento atrasado")).toBeInTheDocument();
+    expect(screen.getByText("Elisa Amostra")).toBeInTheDocument(); // suspensa, 15 dias
+    const cartoes = screen.getAllByRole("article");
+    expect(within(cartoes[0]).getByText("15 dias")).toBeInTheDocument();
+    expect(within(cartoes[0]).getByRole("button", { name: /Copiar link da fatura/ })).toBeInTheDocument();
+    expect(within(cartoes[0]).getByRole("link", { name: /Abrir no WhatsApp/ }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/55119/);
+    expect(screen.getByText("Venceram e não renovaram")).toBeInTheDocument();
+    expect(screen.getAllByText(/Nada é enviado sozinho/).length).toBeGreaterThan(0);
+  });
+
+  it("Mensalidades e Uso: situação de cada um e quem sumiu", async () => {
+    const { unmount } = abrir("receita-mensalidades");
+    expect(await screen.findByText("Ana Exemplo")).toBeInTheDocument();
+    expect(screen.getAllByText("Em dia").length).toBeGreaterThan(0);
+    unmount();
+    abrir("receita-uso");
+    expect((await screen.findAllByText("Nunca entrou depois de comprar")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Oficina de Sermões")).toBeInTheDocument();
+  });
+
+  it("Ficha do cliente: pagamentos, uso e e-mails", async () => {
+    abrir("receita-cliente", { clienteEmail: "daniel.teste@exemplo.com" });
+    expect(await screen.findByRole("heading", { name: "Daniel Teste" })).toBeInTheDocument();
+    expect(screen.getByText("Pagamentos e faturas")).toBeInTheDocument();
+    expect(screen.getByText("Pagamento atrasado")).toBeInTheDocument();
+  });
+});

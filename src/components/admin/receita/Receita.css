@@ -1,0 +1,113 @@
+/* Setor Receita do Admin (27/12/2026, Jafé). Mesma linguagem adm-*: corpo 17 px, nada < 14 px, toque ≥ 48 px,
+   claro e escuro pelos tokens. Tabelas viram cartões no celular (regras .adm-table do AdminShell.css). */
+
+.adm-rc-sub {
+  display: flex; gap: 8px; overflow-x: auto; margin: -4px -16px 18px; padding: 4px 16px 8px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.adm-rc-sub::-webkit-scrollbar { display: none; }
+.adm-rc-sub .adm-chip { display: inline-flex; align-items: center; gap: 8px; flex: none; white-space: nowrap; }
+.adm-rc-sub .adm-chip svg { width: 19px; height: 19px; color: hsl(var(--gold-ink)); }
+.adm-rc-sub .adm-chip[aria-current="page"] { background: hsl(var(--ink)); border-color: hsl(var(--ink)); color: hsl(var(--background)); }
+.adm-rc-sub .adm-chip[aria-current="page"] svg { color: inherit; }
+/* No computador as sub-opções ficam na lateral. */
+@media (min-width: 1024px) { .adm-rc-sub { display: none; } }
+
+/* "Está tudo em dia?" */
+.adm-rc-frase { margin-bottom: 14px; border-width: 2px; }
+.adm-rc-frase h2 { margin: 6px 0 4px; font: 650 clamp(1.5rem, 5.4vw, 2rem)/1.15 var(--font-ui); color: hsl(var(--ink)); }
+.adm-rc-frase p { margin: 0; font-size: 1.0625rem; color: hsl(var(--ink-2)); }
+.adm-rc-frase-ok { border-color: hsl(152 45% 40%); }
+.adm-rc-frase-warn { border-color: hsl(32 85% 48%); }
+.adm-rc-frase-bad { border-color: hsl(0 65% 48%); }
+.adm-rc-frase-vazio { border-style: dashed; border-color: hsl(var(--rule)); }
+.adm-rc-btn { margin-top: 12px; gap: 8px; }
+.adm-rc-btn svg { width: 20px; height: 20px; }
+
+.adm-rc-kpis { margin-top: 4px; }
+.adm-rc-vals { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.adm-rc-vals .adm-kpi-value { margin-top: 0; }
+.adm-rc-val { font: 700 1.25rem/1.2 var(--font-ui); font-variant-numeric: tabular-nums; color: hsl(var(--ink)); }
+.adm-rc-val2 { font: 650 1.0625rem/1.3 var(--font-ui); font-variant-numeric: tabular-nums; color: hsl(var(--ink-2)); }
+.adm-rc-prev { display: flex; flex-direction: column; margin-top: 8px; }
+.adm-rc-prev > span:first-child { font-size: 0.9375rem; color: hsl(var(--ink-2)); }
+.adm-rc-prev .adm-rc-vals { margin-top: 0; }
+
+.adm-rc-conta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 768px) { .adm-rc-conta { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.adm-rc-conta > div { display: flex; flex-direction: column; gap: 2px; padding: 14px 12px; border-radius: 18px; border: 1px solid hsl(var(--rule-soft)); background: hsl(var(--card)); }
+.adm-rc-conta b { font: 700 1.75rem/1 var(--font-ui); font-variant-numeric: tabular-nums; color: hsl(var(--ink)); }
+.adm-rc-conta span { font-size: 0.9375rem; line-height: 1.3; color: hsl(var(--ink-2)); }
+
+/* Gráfico de barras por dia */
+.adm-rc-graf { margin: 0 0 12px; }
+.adm-rc-graf figcaption { font-size: 1rem; color: hsl(var(--ink-2)); }
+.adm-rc-graf figcaption b { font: 700 1.375rem/1.2 var(--font-ui); color: hsl(var(--ink)); }
+.adm-rc-barras { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); align-items: end; gap: 3px; height: 140px; margin-top: 12px; }
+.adm-rc-barra { display: flex; align-items: flex-end; height: 100%; border-radius: 4px; background: hsl(var(--rule-soft) / .5); }
+.adm-rc-barra i { display: block; width: 100%; border-radius: 4px; background: hsl(var(--gold)); }
+.adm-rc-eixo { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.875rem; color: hsl(var(--ink-2)); }
+
+.adm-rc-div .adm-row-main .adm-bar { display: block; margin-top: 8px; }
+.adm-rc-nota { margin: 14px 0; font-size: 0.9375rem; line-height: 1.5; color: hsl(var(--ink-2)); max-width: 75ch; }
+.adm-rc-nota a { color: hsl(var(--gold-ink)); overflow-wrap: anywhere; }
+.adm-rc-ico { width: 18px; height: 18px; margin-right: 6px; vertical-align: -3px; }
+
+/* Filtros */
+.adm-rc-filtros { margin-bottom: 12px; }
+.adm-rc-linha { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 16px; }
+.adm-rc-linha .adm-rc-btn { margin-top: 0; }
+.adm-rc-sel { display: flex; flex-direction: column; gap: 4px; flex: 1 1 160px; font: 600 0.9375rem/1.3 var(--font-ui); color: hsl(var(--ink-2)); }
+.adm-rc-sel select { color: hsl(var(--ink)); }
+.adm-rc-busca { position: relative; display: flex; flex: 2 1 260px; }
+.adm-rc-busca svg { position: absolute; left: 14px; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: hsl(var(--ink-2)); pointer-events: none; }
+.adm-rc-busca input { width: 100%; padding-left: 44px !important; color: hsl(var(--ink)); }
+.adm-rc-total { margin: 0 0 10px; font-size: 1rem; color: hsl(var(--ink-2)); }
+.adm-rc-total b { color: hsl(var(--ink)); }
+.adm-rc-mais { margin-top: 12px; }
+
+/* Tabelas */
+.adm-rc-tabela { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.adm-rc-tabela th { padding: 12px 14px; text-align: left; font: 650 0.9375rem/1.3 var(--font-ui); color: hsl(var(--ink-2)); border-bottom: 1px solid hsl(var(--rule-soft)); }
+.adm-rc-tabela td { padding: 12px 14px; vertical-align: top; border-bottom: 1px solid hsl(var(--rule-soft)); }
+.adm-rc-tabela tbody tr:last-child td { border-bottom: 0; }
+.adm-rc-num { font-variant-numeric: tabular-nums; font-weight: 650; white-space: nowrap; }
+.adm-rc-sub2 { display: block; margin-top: 2px; font-size: 0.9375rem; color: hsl(var(--ink-2)); }
+.adm-rc-pessoa { display: flex; flex-direction: column; align-items: flex-start; min-height: 48px; justify-content: center; text-align: left; color: hsl(var(--ink)); }
+.adm-rc-pessoa b { font-weight: 650; overflow-wrap: anywhere; text-decoration: underline; text-decoration-color: hsl(var(--gold) / .6); text-underline-offset: 3px; }
+.adm-rc-pessoa small { font-size: 0.9375rem; color: hsl(var(--ink-2)); overflow-wrap: anywhere; }
+.adm-rc-link { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin-top: 2px; color: hsl(var(--gold-ink)); font: 600 0.9375rem/1.2 var(--font-ui); }
+.adm-rc-link svg { width: 18px; height: 18px; }
+@media (max-width: 767px) {
+  .adm-rc-tabela tbody td { font-size: 1rem; }
+  .adm-rc-tabela tbody tr { gap: 6px; }
+  .adm-rc-tabela td.adm-td-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+}
+
+/* Inadimplentes */
+.adm-rc-cards { display: grid; gap: 12px; }
+@media (min-width: 1024px) { .adm-rc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.adm-rc-devedor { display: flex; flex-direction: column; gap: 8px; }
+.adm-rc-dev-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.adm-rc-dev-num { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; font-size: 1.0625rem; color: hsl(var(--ink-2)); }
+.adm-rc-dev-num b { font: 700 1.375rem/1.2 var(--font-ui); font-variant-numeric: tabular-nums; color: hsl(var(--ink)); }
+.adm-rc-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.adm-rc-acoes .adm-chip { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+.adm-rc-acoes svg { width: 19px; height: 19px; color: hsl(var(--gold-ink)); }
+@media (max-width: 767px) { .adm-rc-acoes .adm-chip { flex: 1 1 100%; justify-content: center; } }
+
+/* Uso: faixas */
+.adm-rc-faixas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+@media (min-width: 768px) { .adm-rc-faixas { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1280px) { .adm-rc-faixas { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.adm-rc-faixa { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 96px; text-align: left; color: hsl(var(--ink)); }
+.adm-rc-faixa b { font: 700 1.875rem/1 var(--font-ui); font-variant-numeric: tabular-nums; }
+.adm-rc-faixa span { font-size: 0.9375rem; line-height: 1.3; color: hsl(var(--ink-2)); }
+.adm-rc-faixa[aria-pressed="true"] { border-color: hsl(var(--ink)); box-shadow: inset 0 0 0 1px hsl(var(--ink)); }
+.adm-rc-faixa-sumiu_30, .adm-rc-faixa-nunca { border-left: 4px solid hsl(0 65% 48%); }
+.adm-rc-faixa-sumiu_7, .adm-rc-faixa-sumiu_14 { border-left: 4px solid hsl(32 85% 48%); }
+.adm-rc-faixa-usa { border-left: 4px solid hsl(152 45% 40%); }
+
+/* Ficha */
+.adm-rc-ficha-topo h2 { margin: 0; font: 600 1.75rem/1.15 var(--font-display); color: hsl(var(--ink)); overflow-wrap: anywhere; }
+.adm-rc-ficha-topo p { margin: 6px 0 0; font-size: 1.0625rem; color: hsl(var(--ink-2)); overflow-wrap: anywhere; }

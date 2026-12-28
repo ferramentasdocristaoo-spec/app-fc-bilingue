@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { toast } from "sonner";
 import {
   Loader2, LogIn, LogOut, KeyRound, Home, Users, Brain, ScrollText, BarChart3, Library, Map, BellRing, ArrowLeft, LayoutGrid, Sun, Moon, X, Mail,
+  Wallet, Receipt, CalendarClock, TriangleAlert, Activity, UserRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import logo from "@/assets/logo-pt.png";
@@ -22,6 +23,8 @@ import LibrarySection from "@/components/admin/LibrarySection";
 import JourneyEditorialSection from "@/components/admin/JourneyEditorialSection";
 import NotificationsSection from "@/components/admin/NotificationsSection";
 import EmailSection from "@/components/admin/EmailSection";
+import ReceitaSection from "@/components/admin/receita/ReceitaSection";
+import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
 import { SectionHead } from "@/components/admin/admin-ui";
 import { emailAdminDaSessao, lembrarAdmin } from "@/hooks/use-is-admin";
 import "@/components/admin/AdminShell.css";
@@ -29,7 +32,7 @@ import "@/components/admin/AdminShell.css";
 const SS_EMAIL = "fc-admin-email";
 const SS_PASS = "fc-admin-pass";
 
-export type Tab = "dashboard" | "analytics" | "users" | "sermons" | "cache" | "livraria" | "jornada" | "notificacoes" | "email";
+export type Tab = "dashboard" | "analytics" | "users" | "sermons" | "cache" | "livraria" | "jornada" | "notificacoes" | "email" | SubReceita;
 
 type NavItem = { id: Tab; label: string; curto: string; icon: LucideIcon; grupo: string; titulo: string; lede: string };
 
@@ -39,6 +42,13 @@ type NavItem = { id: Tab; label: string; curto: string; icon: LucideIcon; grupo:
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Início", curto: "Início", icon: Home, grupo: "Painel", titulo: "Painel", lede: "" },
   { id: "analytics", label: "Análises", curto: "Análises", icon: BarChart3, grupo: "Painel", titulo: "Análises", lede: "Como o app está sendo usado: dias, horários, novos acessos e economia da IA." },
+  // Setor Receita (27/12/2026, Jafé): grupo próprio logo abaixo do Painel, com as sub-opções dentro.
+  { id: "receita", label: "Resumo", curto: "Receita", icon: Wallet, grupo: "Receita", titulo: "Receita", lede: "" },
+  { id: "receita-faturas", label: "Faturas", curto: "Faturas", icon: Receipt, grupo: "Receita", titulo: "Faturas", lede: "" },
+  { id: "receita-mensalidades", label: "Mensalidades", curto: "Mensalidades", icon: CalendarClock, grupo: "Receita", titulo: "Mensalidades", lede: "" },
+  { id: "receita-inadimplentes", label: "Inadimplentes", curto: "Inadimplentes", icon: TriangleAlert, grupo: "Receita", titulo: "Inadimplentes", lede: "" },
+  { id: "receita-uso", label: "Uso do app", curto: "Uso", icon: Activity, grupo: "Receita", titulo: "Uso do app", lede: "" },
+  { id: "receita-cliente", label: "Ficha do cliente", curto: "Ficha", icon: UserRound, grupo: "Receita", titulo: "Ficha do cliente", lede: "" },
   { id: "users", label: "Assinantes", curto: "Pessoas", icon: Users, grupo: "Pessoas", titulo: "Assinantes", lede: "Quem tem acesso ao app: buscar, liberar, bloquear e corrigir e-mail." },
   { id: "notificacoes", label: "Notificações", curto: "Avisos", icon: BellRing, grupo: "Pessoas", titulo: "Notificações", lede: "Escreva em português; o painel traduz para cada idioma e mostra a prévia antes de enviar." },
   { id: "email", label: "E-mail", curto: "E-mail", icon: Mail, grupo: "Pessoas", titulo: "E-mail", lede: "E-mails do FC pelo Resend: entrega das vendas, histórico com status e mensagens de atendimento." },
@@ -47,7 +57,10 @@ const NAV: NavItem[] = [
   { id: "sermons", label: "Esboços", curto: "Esboços", icon: ScrollText, grupo: "Conteúdo", titulo: "Esboços", lede: "" },
   { id: "cache", label: "Cache da IA", curto: "Cache", icon: Brain, grupo: "Conteúdo", titulo: "Cache da IA", lede: "Respostas guardadas para não pagar a IA duas vezes pela mesma pergunta." },
 ];
-const BARRA: Tab[] = ["dashboard", "users", "notificacoes", "jornada"];
+// Celular: Receita em destaque na barra (a Jornada foi para o "Mais"). As sub-opções da Receita ficam dentro dela.
+const BARRA: Tab[] = ["dashboard", "receita", "users", "notificacoes"];
+const ehReceita = (t: Tab) => t === "receita" || t.startsWith("receita-");
+const SS_CLIENTE = "fc-admin-receita-cliente";
 const TABS = NAV.map((n) => n.id);
 
 const tabDaUrl = (): Tab => {
@@ -74,6 +87,7 @@ const AdminPage = () => {
 
   const [tab, setTabState] = useState<Tab>(tabDaUrl);
   const [buscarAssinante, setBuscarAssinante] = useState(0);
+  const [clienteEmail, setClienteEmail] = useState(() => { try { return sessionStorage.getItem(SS_CLIENTE) ?? ""; } catch { return ""; } });
   const [maisOpen, setMaisOpen] = useState(false);
   const maisBtnRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -272,6 +286,11 @@ const AdminPage = () => {
   }
 
   const atual = NAV.find((n) => n.id === tab)!;
+  const abrirCliente = (email: string) => {
+    setClienteEmail(email);
+    try { sessionStorage.setItem(SS_CLIENTE, email); } catch { /* sem armazenamento: só nesta tela */ }
+    ir("receita-cliente");
+  };
 
   const renderSection = () => {
     switch (tab) {
@@ -284,11 +303,14 @@ const AdminPage = () => {
       case "email": return <EmailSection creds={creds} onUnauthorized={handleUnauthorized} />;
       case "sermons": return <SermonsSection />;
       case "cache": return <CacheSection creds={creds} />;
+      default:
+        return <ReceitaSection creds={creds} sub={tab} onIr={(s) => ir(s)} onUnauthorized={handleUnauthorized} clienteEmail={clienteEmail} abrirCliente={abrirCliente} />;
     }
   };
 
   const grupos = [...new Set(NAV.map((n) => n.grupo))];
-  const mais = NAV.filter((n) => !BARRA.includes(n.id));
+  // As sub-opções da Receita não repetem no "Mais" (ficam dentro da Receita, na barra).
+  const mais = NAV.filter((n) => !BARRA.includes(n.id) && !ehReceita(n.id));
 
   return (
     <div className="adm-root" ref={rootRef}>
@@ -332,7 +354,7 @@ const AdminPage = () => {
 
         <main className="adm-main" id="adm-conteudo">
           <img className="adm-wm" src={logo} alt="" aria-hidden="true" />
-          {tab !== "dashboard" && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
+          {tab !== "dashboard" && !ehReceita(tab) && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
           {renderSection()}
         </main>
       </div>
@@ -343,7 +365,7 @@ const AdminPage = () => {
           {BARRA.map((id) => {
             const item = NAV.find((n) => n.id === id)!;
             return (
-              <button key={id} type="button" className="adm-bnav-tab" aria-current={tab === id ? "page" : undefined} onClick={() => ir(id)}>
+              <button key={id} type="button" className="adm-bnav-tab" aria-current={tab === id || (id === "receita" && ehReceita(tab)) ? "page" : undefined} onClick={() => ir(id)}>
                 <span className="adm-bnav-pill"><item.icon aria-hidden="true" /></span><span>{item.curto}</span>
               </button>
             );
