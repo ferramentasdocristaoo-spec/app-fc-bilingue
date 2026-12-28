@@ -67,6 +67,23 @@ export function produtoDe(sku: string | null | undefined, plano: string | null |
   return PRODUTO_DO_IDIOMA[idioma];
 }
 
+/** Idiomas avulsos (10890–10896, R$): SKU e id. Só para a moeda no setor Receita. */
+const SKU_IDIOMAS_BRL = new Set([
+  "KS10875", "ca456fb8-bd0a-4f7a-ad40-3dc921f33d5d", "KS10876", "2eea6e7e-b8fd-4907-8c8b-ef17f4f58a4b",
+  "KS10877", "bc1f41e0-41ff-4020-b0aa-c68098b2aa30", "KS10878", "f5ef92cf-b7f3-4424-8a59-bf01175e3caa",
+  "KS10879", "0e7d4ee6-d12b-4792-96b6-43e75b683cf5", "KS10880", "624fba76-b12f-4d74-a2ff-44a74c81ed68",
+  "KS10881", "c9e0c79c-7cfb-46c8-aabe-26d7423d3c7a",
+]);
+
+/** Moeda pelo SKU/id do produto (Receita, 27/12/2026). Produto desconhecido = null (nunca chuta real). */
+export function moedaDoProduto(candidatos: string[]): string | null {
+  for (const c of candidatos) {
+    if (SKU_PRODUTO[c]) return SKU_PRODUTO[c].moeda;
+    if (SKU_IDIOMAS_BRL.has(c)) return "BRL";
+  }
+  return null;
+}
+
 /** Moeda do produto da pessoa (BRL, USD, GBP, EUR). */
 export function moedaDe(sku: string | null | undefined, plano: string | null | undefined, idioma: IdiomaEmail): string {
   return produtoDe(sku, plano, idioma).moeda;

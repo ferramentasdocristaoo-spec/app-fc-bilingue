@@ -3,6 +3,7 @@ import { aplicarPlanos, autorizarAviso, chaveDoEvento, decidirSuspensao, idiomas
 import { emailDaVenda, type EstadoGravado } from "./email-venda.ts";
 import { lerConfig } from "../_shared/email/fila.ts";
 import { mascararEmail } from "../_shared/email/status.ts";
+import { lancamentoDoAviso } from "./receita.ts";
 
 // Webhook de compra do FC bilíngue (KawaiPay; formatos antigos continuam aceitos).
 // Regras (14/11/2026, período do evento em 22/12/2026):
@@ -49,6 +50,9 @@ Deno.serve(async (req) => {
     try { raw = await req.json(); } catch { return json({ ignored: true, reason: "payload_invalido" }); }
 
     const compra = lerCompra(raw);
+    // Setor Receita (27/12/2026): registra a cobrança em segundo plano (inclusive eventos que o acesso ignora, como
+    // compra_recusada e pix_gerado). Nunca muda a resposta, o acesso nem o e-mail; qualquer falha só vai ao log.
+    agendarReceita(raw);
     console.log(`Evento: ${compra.evento || "(sem evento)"} | ação: ${compra.acao} | e-mail: ${mascararEmail(compra.email)} | itens: ${compra.itens.length} | período: ${compra.periodo.meses ?? "?"}m até ${compra.periodo.validoAte ?? "?"}`);
 
     if (compra.acao === "ignorar") return json({ ignored: true, event: compra.evento || null });
@@ -107,6 +111,33 @@ Deno.serve(async (req) => {
     return json({ error: "Erro interno" }, 500);
   }
 });
+
+/** Grava o financeiro sem segurar a resposta: waitUntil quando existe; erro, demora ou SQL ausente só vão ao log. */
+function agendarReceita(raw: unknown) {
+  let tarefa: Promise<void>;
+  try {
+    const lanc = lancamentoDoAviso(raw);
+    if (!lanc) return;
+    tarefa = (async () => {
+      try {
+        const cliente = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+        const chamada = cliente.rpc("receita_registrar", { _l: lanc, _simular: false });
+        const limite = new Promise<{ error: { message: string } }>((r) => setTimeout(() => r({ error: { message: "demorou mais de 8 s" } }), 8000));
+        const { data, error } = await Promise.race([chamada, limite]) as { data?: { resultado?: string }; error?: { message?: string; code?: string } | null };
+        if (error) console.error(`Receita: não gravou ${lanc.evento} de ${mascararEmail(lanc.email)} (${error.code ?? ""} ${error.message ?? ""}; rode o SQL 2026-12-27 receita)`);
+        else console.log(`Receita: ${lanc.evento} ${lanc.pedido ?? ""} → ${data?.resultado ?? "?"}`);
+      } catch (e) {
+        console.error("Receita: falhou (acesso não afetado):", e instanceof Error ? e.message : e);
+      }
+    })();
+  } catch (e) {
+    console.error("Receita: aviso não lido (acesso não afetado):", e instanceof Error ? e.message : e);
+    return;
+  }
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(tarefa); else tarefa.catch(() => {});
+}
 
 // Sem tipos gerados do banco aqui: cliente "solto", como já era no código inline.
 // deno-lint-ignore no-explicit-any

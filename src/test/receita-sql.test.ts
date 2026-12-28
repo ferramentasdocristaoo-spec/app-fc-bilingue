@@ -8,6 +8,8 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { lancamentoDoAviso } from "../../supabase/functions/purchase-webhook/receita";
+import { lancamentosDoArquivo } from "../../scripts/receita-importar";
 
 const raiz = path.resolve(__dirname, "../..");
 const ler = (f: string) => readFileSync(path.join(raiz, "supabase/migrations", f), "utf8");
@@ -277,5 +279,30 @@ describe("permissões: ninguém além do admin lê nada", () => {
       await expect(como(papel, null, "SELECT * FROM public.receita_assinantes_base()")).rejects.toThrow(/permission denied/);
       await expect(como(papel, null, "SELECT public.receita_eh_teste('x@fc.test')")).rejects.toThrow(/permission denied/);
     }
+  });
+});
+
+describe("importação ponta a ponta (webhook + arquivo exportado)", () => {
+  const venda = (n: string, o: Record<string, unknown> = {}) => ({
+    order_number: n, created_at: "2026-11-10T12:00:00Z", paid_at: "2026-11-10T12:01:00Z", status: "paid", method: "pix", gateway: "asaas",
+    currency: "BRL", amount: 89.9, product: { id: 10609, name: "FC" }, items: [], customer: { name: "Rute Exemplo", email: "rute@fc.test" }, ...o,
+  });
+
+  it("o que o webhook já gravou não entra de novo; rodar a importação duas vezes também não soma", async () => {
+    // O webhook gravou o KP-I1 (aviso real).
+    const aviso = { events: [{ event_key: "compra_aprovada", data: { order_id: "KP-I1", customer_email: "rute@fc.test", product_sku: "KS10594",
+      amount: 89.9, payment_method: "pix", event_time: "2026-11-10T12:01:00Z", billing_interval: "semiannual" } }] };
+    expect((await registrar(lancamentoDoAviso(aviso) as unknown as Record<string, unknown>)).resultado).toBe("novo");
+    const arquivo = [{ data: [venda("KP-I1"), venda("KP-I2", { paid_at: "2026-12-01T10:00:00Z", status: "refunded", refunded_at: "2026-12-02T10:00:00Z" })] }, { data: [venda("KP-I2", { paid_at: "2026-12-01T10:00:00Z", status: "refunded", refunded_at: "2026-12-02T10:00:00Z" })] }];
+    const { lancamentos, repetidasNoArquivo } = lancamentosDoArquivo(arquivo);
+    expect(repetidasNoArquivo).toBe(2);
+    const sim = [];
+    for (const l of lancamentos) sim.push((await registrar(l as unknown as Record<string, unknown>, true)).resultado);
+    expect(sim).toEqual(["repetido", "novo", "novo"]);
+    expect(await cobranca("lower(email) = 'rute@fc.test'")).toHaveLength(1); // simulação não gravou
+    for (const l of lancamentos) await registrar(l as unknown as Record<string, unknown>);
+    for (const l of lancamentos) expect((await registrar(l as unknown as Record<string, unknown>)).resultado).toBe("repetido");
+    const linhas = await cobranca("lower(email) = 'rute@fc.test' ORDER BY pedido");
+    expect(linhas.map((x) => [x.pedido, x.status, x.plano, x.adquirente])).toEqual([["KP-I1", "paga", "br_6m", null], ["KP-I2", "reembolsada", "br_6m", "asaas"]]);
   });
 });
