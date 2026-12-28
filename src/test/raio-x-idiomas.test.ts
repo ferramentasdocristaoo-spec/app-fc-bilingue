@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { VERSIONS_BY_LANG } from "@/data/bible-versions";
-import { BIBLIAS, IDIOMAS, LIVROS, buscarVersoes, escreverReferencia, lerReferencia, limparTexto, normalizarIdioma, payloadDoCache, veioEmPortugues } from "../../supabase/functions/ai-assistant/referencia";
+import { BIBLIAS, IDIOMAS, acertarCampos, camposFaltando, guardadaServe, juntarRespostas, LIVROS, buscarVersoes, escreverReferencia, lerReferencia, limparTexto, normalizarIdioma, payloadDoCache, veioEmPortugues } from "../../supabase/functions/ai-assistant/referencia";
 
 const livrosDoApp = (l: string) => JSON.parse(readFileSync(`src/i18n/locales/${l}/translation.json`, "utf8")).biblia.books;
 
@@ -58,6 +58,34 @@ describe("Raio-X no idioma da pessoa", () => {
     expect(veioEmPortugues(pt, "pt-BR")).toBe(false);
     expect(veioEmPortugues({ a: "La sua fedeltà e la sua pace nascono dalla presenza di Dio, a sua volta" }, "it")).toBe(false);
     expect(veioEmPortugues({ a: "La paz de Dios guarda su corazón; no es una emoción, sino una persona. También para ti." }, "es")).toBe(false);
+  });
+  it("nome de campo traduzido pela IA volta ao certo, em qualquer nível; faltou de verdade, acusa", () => {
+    const txt = { type: "string" };
+    const esquema = { type: "object", properties: { contexto_historico: txt, contexto_literario: txt, aplicacao: txt, palavras_chave: { type: "array", items: { type: "object", properties: { palavra: txt, significado: txt }, required: ["palavra", "significado"] } } }, required: ["contexto_historico", "contexto_literario", "aplicacao", "palavras_chave"] };
+    // Os dois casos reais do italiano em 28/12/2026.
+    for (const h of ["contesto_historico", "contesto_storico"]) {
+      const r = acertarCampos({ [h]: "H", contesto_letterario: "L", aplicacao: "A", palavras_chave: [{ parola: "Dio", significato: "S" }], palavre_chave_placeholder: "none" }, esquema);
+      expect(r).toEqual({ contexto_historico: "H", contexto_literario: "L", aplicacao: "A", palavras_chave: [{ significado: "S" }] });
+      expect(camposFaltando(r, esquema)).toEqual([".palavras_chave[0].palavra"]);
+    }
+    expect(camposFaltando({ contexto_historico: "" }, esquema)).toEqual([".contexto_historico", ".contexto_literario", ".aplicacao", ".palavras_chave"]);
+  });
+  it("campo opcional vazio (nome sem forma em grego) e lista vazia não são cobrados", () => {
+    const e = { type: "object", properties: { grego: { type: "object", properties: { original: { type: "string" } }, required: ["original"] }, places: { type: "array", items: { type: "string" } } }, required: ["places"] };
+    expect(camposFaltando({ grego: { original: null }, places: [] }, e)).toEqual([]);
+  });
+  it("duas respostas incompletas se completam, e o que faltar não quebra a tela", () => {
+    const e = { type: "object", properties: { historia: { type: "string" }, variacoes: { type: "array", items: { type: "string" } }, grego: { type: "object", properties: { original: { type: "string" } }, required: ["original"] } }, required: ["historia", "variacoes"] };
+    expect(juntarRespostas({ variacoes: ["Pierre"] }, { historia: "H" }, e)).toEqual({ historia: "H", variacoes: ["Pierre"] });
+    expect(juntarRespostas({}, null, e)).toEqual({ historia: "", variacoes: [] });
+    expect(guardadaServe("nomes", { significado_geral: "x", etimologia: "x", historia: "x", variacoes: [] }, "fr")).toBe(false);
+  });
+  it("resposta guardada incompleta ou em português é refeita; a completa e as do Brasil são aproveitadas", () => {
+    const boa = { titulo: "La pace", leitura: "x", versiculo_chave: "x", meditacao: "x", oracao: "x" };
+    expect(guardadaServe("devocional", boa, "it")).toBe(true);
+    expect(guardadaServe("devocional", { ...boa, oracao: undefined, orazione: "x" }, "it")).toBe(false);
+    expect(guardadaServe("devocional", { ...boa, meditacao: "Você não está só, também são muitos" }, "it")).toBe(false);
+    expect(guardadaServe("devocional", {}, "pt-BR")).toBe(true);
   });
   it("limpa Strong e escreve a referência no idioma", () => {
     expect(limparTexto("For<S>1063</S> God<S>2316</S> so<S>3779</S>, loved")).toBe("For God so, loved");

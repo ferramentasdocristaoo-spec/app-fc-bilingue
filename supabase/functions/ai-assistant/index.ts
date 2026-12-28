@@ -10,7 +10,7 @@ import {
   type CacheStore,
   type CacheTargets,
 } from "./shared-cache.ts";
-import { BIBLIAS, buscarVersoes, escreverReferencia, lerReferencia, normalizarIdioma, payloadDoCache, veioEmPortugues } from "./referencia.ts";
+import { BIBLIAS, acertarCampos, buscarVersoes, camposFaltando, escreverReferencia, guardadaServe, juntarRespostas, lerReferencia, normalizarIdioma, payloadDoCache, veioEmPortugues } from "./referencia.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -166,12 +166,23 @@ serve(async (req) => {
     // Fora do português, confere o idioma da resposta: veio em português, pede de novo uma vez; insistiu, é erro
     // (a tela oferece "tentar de novo") e nada vai para o cache.
     const callAiStructured = async (_legacyKey: string, system: string, user: string, toolDef: any) => {
-      const lembrete = `\n\nWrite every value in ${langName}. The JSON field names are only technical identifiers: never answer in their language.`;
+      const lembrete = `\n\nWrite every value in ${langName}. The JSON field names are only technical identifiers: copy them EXACTLY as given, never translate them, and never answer in their language.`;
+      let parcial: unknown = null;
+      let cobranca = "";
       for (let vez = 1; vez <= 2; vez++) {
-        const resposta = await callAiUmaVez(system, user + (idioma.startsWith("pt") ? "" : lembrete), toolDef);
-        if (!veioEmPortugues(resposta, idioma)) return resposta;
-        console.warn(`Resposta em português para [${idioma}] em ${action} (tentativa ${vez})`);
+        const resposta = acertarCampos(await callAiUmaVez(system, user + (idioma.startsWith("pt") ? "" : lembrete) + cobranca, toolDef), toolDef.parameters);
+        const faltam = camposFaltando(resposta, toolDef.parameters);
+        const errada = veioEmPortugues(resposta, idioma);
+        if (!errada && faltam.length === 0) return resposta as any;
+        // Só nomes de campo: nunca o que a pessoa pediu.
+        if (!errada) {
+          parcial = juntarRespostas(resposta, parcial, toolDef.parameters);
+          cobranca = `\n\nYour previous answer left out these required fields: ${faltam.slice(0, 8).join(", ")}. Fill in every field, using exactly these names.`;
+        }
+        console.warn(`IA [${idioma}] ${action} tentativa ${vez}: ${errada ? "em português" : ""} ${faltam.slice(0, 6).join(", ")}`);
       }
+      // Idioma certo, só faltou parte: mostra o que veio (e, por estar incompleta, não é reaproveitada do cache).
+      if (parcial) return parcial as any;
       throw { status: 502, message: "A resposta veio no idioma errado. Tente de novo." };
     };
 
@@ -247,7 +258,7 @@ serve(async (req) => {
     // Check cache first (respect TTL via expires_at)
     const cached = await readSharedCache(cacheTargets, action, { log: (m) => console.warn(m) });
 
-    if (cached) {
+    if (cached && guardadaServe(action, cached.result, idioma)) {
       console.log(`Cache HIT (${cached.source}) for ${action} [${lang}]: ${cacheKey}`);
       return new Response(JSON.stringify({ result: cached.result, cacheHit: true, cacheSource: cached.source }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },

@@ -129,3 +129,77 @@ export function veioEmPortugues(resposta: unknown, idioma: Idioma): boolean {
   const achados = textos.join("\n").match(/(?<![\p{L}])(?:não|você|vocês|são|também|uma|porém|então|coração|às|aos|pelo|pela)(?![\p{L}])|\p{L}(?:ção|ções)(?![\p{L}])/giu);
   return (achados?.length ?? 0) >= 3;
 }
+
+type Esquema = { type?: string; properties?: Record<string, Esquema>; items?: Esquema; required?: string[]; [k: string]: unknown };
+type Obj = Record<string, unknown>;
+const ehObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Distância de edição (nomes de campo são curtos). */
+function distancia(a: string, b: string): number {
+  let linha = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const nova = [i];
+    for (let j = 1; j <= b.length; j++) nova[j] = Math.min(nova[j - 1] + 1, linha[j] + 1, linha[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    linha = nova;
+  }
+  return linha[b.length];
+}
+
+/**
+ * Em italiano a IA às vezes traduz o NOME do campo ("contesto_storico" no lugar de "contexto_historico") e a parte
+ * sumia da tela. Devolve o nome certo quando o parecido é claro e tira campo que não existe no esquema.
+ */
+export function acertarCampos(v: unknown, esquema: Esquema): unknown {
+  if (esquema.items && Array.isArray(v)) return v.map((x) => acertarCampos(x, esquema.items!));
+  if (!esquema.properties || !ehObj(v)) return v;
+  const certo: Obj = {};
+  const sobras = Object.keys(v).filter((k) => !(k in esquema.properties!));
+  for (const [campo, sub] of Object.entries(esquema.properties)) {
+    let de: string | undefined = campo in v ? campo : undefined;
+    if (!de) {
+      const perto = sobras.map((k) => ({ k, d: distancia(k.toLowerCase(), campo) })).sort((a, b) => a.d - b.d)[0];
+      if (perto && perto.d <= Math.floor(campo.length * 0.34)) { de = perto.k; sobras.splice(sobras.indexOf(perto.k), 1); }
+    }
+    if (de !== undefined) certo[campo] = acertarCampos(v[de], sub);
+  }
+  return certo;
+}
+
+/** Campos obrigatórios que não vieram (ou vieram vazios), em qualquer nível. */
+export function camposFaltando(v: unknown, esquema: Esquema, onde = ""): string[] {
+  if (esquema.items) return Array.isArray(v) ? v.flatMap((x, i) => camposFaltando(x, esquema.items!, `${onde}[${i}]`)) : [onde || "(lista)"];
+  if (!esquema.properties) return [];
+  if (!ehObj(v)) return [onde || "(tudo)"];
+  return Object.entries(esquema.properties).flatMap(([campo, sub]) => {
+    const x = v[campo];
+    // Só o obrigatório é cobrado: nome sem forma em grego vem nulo de propósito, e lista vazia é resposta válida.
+    if (!esquema.required?.includes(campo)) return [];
+    if (x === undefined || x === null || x === "") return [`${onde}.${campo}`];
+    return camposFaltando(x, sub, `${onde}.${campo}`);
+  });
+}
+
+/** Junta duas respostas incompletas (vale a mais nova) e põe vazio no obrigatório que não veio, para a tela não quebrar. */
+export function juntarRespostas(nova: unknown, antiga: unknown, esquema: Esquema): unknown {
+  if (!esquema.properties) return nova;
+  const n = ehObj(nova) ? nova : {}, a = ehObj(antiga) ? antiga : {};
+  const r: Obj = {};
+  for (const [campo, sub] of Object.entries(esquema.properties)) {
+    const cheio = [n[campo], a[campo]].find((x) => x !== undefined && x !== null && x !== "" && !(Array.isArray(x) && x.length === 0));
+    if (cheio !== undefined) r[campo] = sub.properties ? juntarRespostas(cheio, a[campo], sub) : cheio;
+    else if (esquema.required?.includes(campo)) r[campo] = sub.items ? [] : sub.properties ? juntarRespostas({}, {}, sub) : "";
+  }
+  return r;
+}
+
+/** Campos que cada tela precisa. Resposta guardada sem algum deles (ou em português) é ignorada e gerada de novo. */
+const DA_TELA: Record<string, string[]> = {
+  "raio-x": ["referencia", "versoes", "palavras_chave", "contexto_historico", "contexto_literario", "aplicacao"],
+  "gerar-esboco": ["titulo", "texto_base", "introducao", "pontos", "aplicacao_pratica", "conclusao"],
+  devocional: ["titulo", "leitura", "versiculo_chave", "meditacao", "oracao"],
+  garimpo: ["tema", "resumo", "versiculos"],
+  nomes: ["significado_geral", "etimologia", "historia", "variacoes"],
+};
+/** O pt-BR divide o cache com o FC Brasil e sempre esteve certo: não mexe. */
+export const guardadaServe = (action: string, resposta: unknown, idioma: Idioma): boolean =>
+  idioma === "pt-BR" || !DA_TELA[action] || (ehObj(resposta) && DA_TELA[action].every((c) => resposta[c] !== undefined && resposta[c] !== null && resposta[c] !== "" && !(Array.isArray(resposta[c]) && (resposta[c] as unknown[]).length === 0)) && !veioEmPortugues(resposta, idioma));
