@@ -23,7 +23,9 @@ export function vendasDoArquivo(json: unknown): unknown[] {
 }
 
 /** Lançamentos do arquivo, sem repetir o mesmo pedido + classe (páginas exportadas que se sobrepõem). */
-export function lancamentosDoArquivo(json: unknown): { lancamentos: Lancamento[]; descartadas: number; repetidasNoArquivo: number } {
+const SKUS_IDIOMA = new Set(["KS10875", "KS10876", "KS10877", "KS10878", "KS10879", "KS10880", "KS10881"]);
+
+export function lancamentosDoArquivo(json: unknown): { lancamentos: Lancamento[]; descartadas: number; repetidasNoArquivo: number; renovacoesEstimadas: number } {
   const vistos = new Set<string>();
   const lancamentos: Lancamento[] = [];
   let descartadas = 0;
@@ -40,7 +42,17 @@ export function lancamentosDoArquivo(json: unknown): { lancamentos: Lancamento[]
   }
   // Pagamentos antes das devoluções e na ordem do tempo (a renovação acha a 1ª compra; a devolução acha o pagamento).
   lancamentos.sort((a, b) => (a.ocorreu_em ?? "").localeCompare(b.ocorreu_em ?? "") || (a.classe === "pago" ? -1 : 1));
-  return { lancamentos, descartadas, repetidasNoArquivo };
+  // O relatório não diz se é renovação: estimamos. Pagamento de assinatura (não idioma) com pagamento anterior do
+  // mesmo e-mail e do mesmo produto conta como renovação.
+  const jaPagou = new Set<string>();
+  let renovacoesEstimadas = 0;
+  for (const l of lancamentos) {
+    if (l.classe !== "pago" || !l.produto_sku || SKUS_IDIOMA.has(l.produto_sku)) continue;
+    const k = `${l.email}|${l.produto_sku}`;
+    if (jaPagou.has(k) && !l.renovacao) { l.renovacao = true; renovacoesEstimadas++; }
+    jaPagou.add(k);
+  }
+  return { lancamentos, descartadas, repetidasNoArquivo, renovacoesEstimadas };
 }
 
 async function main() {
@@ -52,7 +64,7 @@ async function main() {
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !chave) { console.error("Faltam SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no ambiente."); process.exit(2); }
 
-  const { lancamentos, descartadas, repetidasNoArquivo } = lancamentosDoArquivo(JSON.parse(readFileSync(arquivo, "utf8")));
+  const { lancamentos, descartadas, repetidasNoArquivo, renovacoesEstimadas } = lancamentosDoArquivo(JSON.parse(readFileSync(arquivo, "utf8")));
   const supa = createClient(url, chave, { auth: { persistSession: false } });
   const conta: Record<string, number> = {};
   const porMoeda: Record<string, number> = {};
@@ -65,7 +77,8 @@ async function main() {
     if (r === "novo" && l.classe === "pago" && l.valor) porMoeda[l.moeda ?? "sem moeda"] = (porMoeda[l.moeda ?? "sem moeda"] ?? 0) + l.valor;
   }
   console.log(aplicar ? "IMPORTAÇÃO GRAVADA" : "SIMULAÇÃO (nada foi gravado; para gravar, rode de novo com --aplicar)");
-  console.log(`Lançamentos lidos: ${lancamentos.length} · vendas descartadas (sem e-mail/status): ${descartadas} · repetidos no arquivo: ${repetidasNoArquivo}`);
+  console.log(`Lançamentos lidos: ${lancamentos.length} · vendas descartadas (sem e-mail/status ou fora do FC): ${descartadas} · repetidos no arquivo: ${repetidasNoArquivo}`);
+  console.log(`Renovações ESTIMADAS (o relatório não diz; mesma pessoa e produto já pagos antes): ${renovacoesEstimadas}`);
   console.log(`Novos: ${conta.novo ?? 0} · atualizam uma cobrança: ${conta.atualizado ?? 0} · já gravados pelo webhook: ${conta.repetido ?? 0} · parecidos (pulados): ${conta.parecido ?? 0} · ignorados: ${conta.ignorado ?? 0} · erros: ${erros}`);
   for (const [m, v] of Object.entries(porMoeda)) console.log(`Recebido novo (bruto) em ${m}: ${v.toFixed(2)}`);
   if (erros) process.exit(1);

@@ -90,7 +90,7 @@ export function faturas(filtro = {}, vazio = false) {
   });
   const st = filtro._status ?? "todas";
   const b = String(filtro._busca ?? "").toLowerCase();
-  const l = todas.filter((f) => (st === "todas" || f.status === st || (st === "vencida" && f.status === "expirada")) && (!filtro._moeda || f.moeda === filtro._moeda)
+  const l = todas.filter((f) => (st === "todas" || f.status === st) && (!filtro._moeda || f.moeda === filtro._moeda)
     && (!b || f.email.includes(b) || f.nome.toLowerCase().includes(b)));
   const somas = ["BRL", "USD", "EUR"].map((m) => ({ moeda: m, pago: l.filter((f) => f.moeda === m && f.status === "paga").reduce((a, f) => a + f.valor, 0), qtd: l.filter((f) => f.moeda === m).length })).filter((s) => s.qtd);
   const ini = filtro._deslocamento ?? 0;

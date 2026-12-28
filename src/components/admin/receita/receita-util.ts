@@ -136,7 +136,18 @@ const PRODUTO: Record<string, string> = {
 export const nomeProduto = (k: string | null | undefined) => (k ? PRODUTO[k] ?? k : "Não informado");
 
 // ---------- "Está tudo em dia?" ----------
-export function fraseDoDia(r: Resumo | null): { titulo: string; texto: string; tom: "ok" | "warn" | "bad" | "vazio" } {
+export function fraseDoDia(r: Resumo | null, agora: Date = new Date()): { titulo: string; texto: string; tom: "ok" | "warn" | "bad" | "vazio" } {
+  const f = fraseBase(r);
+  // Webhook parado (SQL ou função com problema) não pode parecer "tudo em dia".
+  const dias = r?.tem_dados ? diasDesde(r.ultimo_aviso, agora) : null;
+  if (r?.tem_dados && (dias === null || dias >= 3)) {
+    const aviso = dias === null ? "Nenhum aviso da KawaiPay chegou ainda pelo webhook novo." : `A KawaiPay não manda aviso há ${dias} dias: confira se o webhook está funcionando.`;
+    return { tom: f.tom === "bad" ? "bad" : "warn", titulo: f.titulo, texto: `${f.texto} ${aviso}` };
+  }
+  return f;
+}
+
+function fraseBase(r: Resumo | null): { titulo: string; texto: string; tom: "ok" | "warn" | "bad" | "vazio" } {
   if (!r || !r.tem_dados) {
     return { tom: "vazio", titulo: "Ainda não há dados de pagamento", texto: "Os pagamentos aparecem aqui a partir da publicação do webhook novo (e da importação das vendas antigas). Nenhum número desta tela é inventado." };
   }

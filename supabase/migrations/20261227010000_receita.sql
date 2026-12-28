@@ -134,9 +134,10 @@ EXCEPTION WHEN OTHERS THEN RETURN NULL;
 END $$;
 
 -- Ordem de força do status: um aviso velho (ex.: Pix expirado depois de pago) nunca rebaixa a cobrança.
+-- Em aberto, expirada e recusada têm o mesmo peso: vale o último (cartão recusado e depois Pix gerado = em aberto).
 CREATE OR REPLACE FUNCTION public.receita_peso(_s text) RETURNS integer
 LANGUAGE sql IMMUTABLE SET search_path = public, pg_temp AS $$
-  SELECT CASE _s WHEN 'em_aberto' THEN 1 WHEN 'expirada' THEN 2 WHEN 'recusada' THEN 2 WHEN 'paga' THEN 3
+  SELECT CASE _s WHEN 'em_aberto' THEN 2 WHEN 'expirada' THEN 2 WHEN 'recusada' THEN 2 WHEN 'paga' THEN 3
                  WHEN 'reembolsada' THEN 4 WHEN 'contestada' THEN 5 ELSE 0 END;
 $$;
 
@@ -205,6 +206,9 @@ BEGIN
      OR v_classe NOT IN ('pago', 'reembolso', 'chargeback', 'recusa', 'aberto', 'expirado', 'atraso', 'suspensao', 'reativacao', 'cancelamento') THEN
     RETURN jsonb_build_object('resultado', 'ignorado', 'motivo', 'dados_invalidos');
   END IF;
+  -- Um lançamento por cliente de cada vez: pedido principal e bump avisados juntos (ou o mesmo aviso em paralelo)
+  -- não gravam o mesmo dinheiro duas vezes.
+  PERFORM pg_advisory_xact_lock(hashtext('receita:' || v_email));
 
   -- Plano do produto (sku_plans). to_jsonb: funciona com ou sem a coluna idiomas (SQL de 24/12).
   IF cardinality(v_cands) > 0 THEN
@@ -218,6 +222,12 @@ BEGIN
   END IF;
   IF v_moeda IS NULL AND (v_plano LIKE 'br\_%' OR v_plano LIKE 'idioma%' OR v_plano = 'adicional_idiomas') THEN v_moeda := 'BRL'; END IF;
 
+  -- Só produtos do FC: a mesma loja da KawaiPay vende outras coisas (ex.: e-books da Livraria). produto_fc vem do
+  -- receita.ts (SKU conhecido na tabela de moedas); sem ele e sem sku_plans, fica de fora.
+  IF v_sku IS NULL AND NOT coalesce((_l->>'produto_fc')::boolean, false) AND v_classe NOT IN ('atraso', 'suspensao') THEN
+    RETURN jsonb_build_object('resultado', 'ignorado', 'motivo', 'produto_fora_do_fc');
+  END IF;
+
   v_tipo := CASE
     WHEN v_classe IN ('atraso', 'suspensao') THEN 'pendencia'
     WHEN v_meses > 0 THEN CASE WHEN v_eh_renov THEN 'renovacao' ELSE 'primeira' END
@@ -229,7 +239,8 @@ BEGIN
     WHEN v_classe IN ('atraso', 'suspensao', 'reativacao') THEN
       v_classe || ':' || coalesce(v_ass, v_pedido, v_email) || ':' || coalesce(v_valido, v_vence, v_dia)::text
     WHEN v_classe = 'cancelamento' THEN 'cancelamento:' || coalesce(v_ass, v_pedido, v_email)
-    WHEN v_pedido IS NOT NULL THEN v_classe || ':' || v_pedido || coalesce(':r' || v_renov, '')
+    -- Sem o número da renovação: a KawaiPay recalcula renovacao_numero a cada envio (reenvio mudaria a chave).
+    WHEN v_pedido IS NOT NULL THEN v_classe || ':' || v_pedido || CASE WHEN v_classe = 'pago' AND v_tipo = 'renovacao' THEN ':renovacao' ELSE '' END
     WHEN v_ass IS NOT NULL THEN v_classe || ':' || v_ass || ':' || coalesce(v_renov::text, v_dia::text)
     ELSE v_classe || ':' || v_email || ':' || v_quando::text END;
 
@@ -259,10 +270,16 @@ BEGIN
     IF NOT v_achou THEN
       -- Valor que falta: o do aviso; sem ele, o último pago desta assinatura.
       IF v_valor IS NULL OR v_valor = 0 THEN
-        SELECT c.valor, c.moeda, c.periodo_meses, c.plano INTO v_valor, v_moeda, v_meses, v_plano FROM public.receita_cobrancas c
+        SELECT c.valor, coalesce(c.moeda, v_moeda), coalesce(c.periodo_meses, v_meses), coalesce(c.plano, v_plano) INTO v_valor, v_moeda, v_meses, v_plano FROM public.receita_cobrancas c
          WHERE lower(c.email) = v_email AND c.tipo IN ('primeira', 'renovacao') AND c.status = 'paga'
            AND (v_ass IS NULL OR c.assinatura IS NULL OR c.assinatura = v_ass)
          ORDER BY c.paga_em DESC NULLS LAST LIMIT 1;
+        IF NOT FOUND THEN  -- SELECT INTO sem linha zera as variáveis: volta o que o SKU já dizia
+          v_valor := public.receita_num(_l->>'valor');
+          v_moeda := CASE WHEN upper(_l->>'moeda') ~ '^[A-Z]{3}$' THEN upper(_l->>'moeda') WHEN v_sku->>'plan_name' LIKE 'br\_%' THEN 'BRL' END;
+          v_plano := v_sku->>'plan_name';
+          v_meses := coalesce(v_periodo_ev, (v_sku->>'months')::integer);
+        END IF;
       END IF;
       INSERT INTO public.receita_cobrancas (chave, pedido, pedido_uuid, assinatura, email, nome, telefone, produto_id, produto_sku,
         produto_nome, plano, periodo_meses, tipo, status, situacao_assinatura, valor, moeda, forma, criada_em, vence_em,
@@ -299,11 +316,11 @@ BEGIN
      WHERE c.tipo <> 'pendencia'
        AND ((c.chave NOT LIKE '%:item:%' AND (c.pedido = v_pedido OR (v_uuid IS NOT NULL AND c.pedido_uuid = v_uuid)))
             OR v_pedido = ANY(c.pedidos_alias))
-     ORDER BY (c.renovacao_numero IS NOT DISTINCT FROM v_renov) DESC, c.criada_em DESC
+     ORDER BY (c.tipo = v_tipo) DESC, c.criada_em DESC
      LIMIT 1;
     v_achou := FOUND;
-    IF v_achou AND v_classe = 'pago' AND v_renov IS NOT NULL AND v_cob.renovacao_numero IS NOT NULL
-       AND v_cob.renovacao_numero <> v_renov AND v_cob.status = 'paga' THEN
+    -- Renovação avisada com o número do pedido da 1ª compra: é outra cobrança (pedido:renovacao:dia).
+    IF v_achou AND v_classe = 'pago' AND v_tipo = 'renovacao' AND v_cob.tipo = 'primeira' AND v_cob.status = 'paga' THEN
       v_achou := false;
     END IF;
   END IF;
@@ -340,7 +357,8 @@ BEGIN
 
   IF NOT v_achou THEN
     v_chave := coalesce(v_pedido, v_uuid, 'sem-pedido:' || v_chave_ev);
-    IF EXISTS (SELECT 1 FROM public.receita_cobrancas WHERE chave = v_chave) THEN v_chave := v_chave || ':r' || coalesce(v_renov::text, md5(v_chave_ev)); END IF;
+    IF EXISTS (SELECT 1 FROM public.receita_cobrancas WHERE chave = v_chave) THEN v_chave := v_chave || ':renovacao:' || coalesce(v_valido, v_dia)::text; END IF;
+    IF EXISTS (SELECT 1 FROM public.receita_cobrancas WHERE chave = v_chave) THEN v_chave := v_chave || ':' || md5(v_chave_ev); END IF;
     INSERT INTO public.receita_cobrancas (chave, pedido, pedido_uuid, assinatura, renovacao_numero, email, nome, telefone, produto_id,
       produto_sku, produto_nome, plano, periodo_meses, tipo, status, valor, moeda, valor_liquido_informado, forma, adquirente, parcelas,
       criada_em, paga_em, devolvida_em, proxima_cobranca, motivo_recusa, link_pagamento, utm, origem)
@@ -379,8 +397,7 @@ BEGIN
   -- Pagou a assinatura: pendências abertas desta assinatura ficam regularizadas.
   IF v_classe = 'pago' AND v_tipo IN ('primeira', 'renovacao') THEN
     UPDATE public.receita_cobrancas c SET status = 'regularizada', resolvida_em = v_quando, atualizada_em = now()
-     WHERE c.tipo = 'pendencia' AND c.status = 'vencida' AND lower(c.email) = v_email
-       AND (v_ass IS NULL OR c.assinatura IS NULL OR c.assinatura = v_ass) AND c.criada_em <= v_quando;
+     WHERE c.tipo = 'pendencia' AND c.status = 'vencida' AND lower(c.email) = v_email AND c.criada_em <= v_quando;
   END IF;
 
   -- Itens do pedido (order bumps): cada um vira cobrança própria (o reembolso do pedido principal não tira o bump).
@@ -469,21 +486,31 @@ AS $$
   pend AS (
     SELECT DISTINCT ON (lower(c.email)) lower(c.email) AS email, c.valor, c.moeda, c.vence_em, c.link_pagamento, c.situacao_assinatura, c.criada_em
       FROM public.receita_cobrancas c WHERE c.tipo = 'pendencia' AND c.status = 'vencida'
+       -- Acesso em dia de novo (renovou por outro checkout ou foi estendido à mão): a pendência velha não conta.
+       AND NOT EXISTS (SELECT 1 FROM public.approved_emails a2 WHERE lower(a2.email) = lower(c.email) AND a2.expires_at > now()
+                         AND coalesce(a2.assinatura_status, '') NOT IN ('atrasada', 'suspensa') AND NOT a2.bloqueado)
      ORDER BY lower(c.email), c.criada_em DESC
   ),
   uso AS (
     SELECT u.email, max(u.created_at) AS ultimo,
            count(*) FILTER (WHERE u.created_at >= now() - interval '30 days')::integer AS n30,
            count(DISTINCT (u.created_at AT TIME ZONE 'America/Sao_Paulo')::date) FILTER (WHERE u.created_at >= now() - interval '30 days')::integer AS d30
-      FROM public.usage_logs u WHERE _so_email IS NULL OR u.email = _so_email GROUP BY u.email
+      FROM public.usage_logs u
+     WHERE (_so_email IS NULL OR u.email = _so_email)
+       AND u.email IN (SELECT email FROM acessos)
+     GROUP BY u.email
+  ),
+  testes AS (
+    SELECT lower(t.email) AS email FROM public.receita_contas_teste t
+    UNION SELECT lower(a.email) FROM public.admin_users a
   )
   SELECT a.email, a.plan, a.sku, a.expires_at, a.bloqueado, a.j->>'assinatura_status', a.created_at,
          coalesce((a.j->>'idiomas_liberados')::boolean, false),
          coalesce(ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.j->'idiomas_extras') = 'array' THEN a.j->'idiomas_extras' ELSE '[]'::jsonb END)), '{}'),
-         public.receita_eh_teste(a.email),
+         (te.email IS NOT NULL),
          CASE WHEN p.n > 0 THEN 'pago' WHEN a.expires_at IS NULL THEN 'vitalicio' ELSE 'sem_registro' END,
          CASE
-           WHEN public.receita_eh_teste(a.email) THEN 'teste'
+           WHEN te.email IS NOT NULL THEN 'teste'
            WHEN a.j->>'assinatura_status' IN ('reembolsada', 'chargeback') THEN 'cancelado'
            WHEN a.bloqueado AND a.j->>'assinatura_status' = 'suspensa' THEN 'suspenso'
            WHEN a.bloqueado THEN 'bloqueado'
@@ -505,7 +532,8 @@ AS $$
     LEFT JOIN pagas p ON p.email = a.email
     LEFT JOIN contato ct ON ct.email = a.email
     LEFT JOIN pend pe ON pe.email = a.email
-    LEFT JOIN uso u ON u.email = a.email;
+    LEFT JOIN uso u ON u.email = a.email
+    LEFT JOIN testes te ON te.email = a.email;
 $$;
 REVOKE ALL ON FUNCTION public.receita_assinantes_base(text) FROM public, anon, authenticated;
 
@@ -537,14 +565,14 @@ BEGIN
         'hoje', coalesce((SELECT sum(valor) FROM rc WHERE moeda IS NOT DISTINCT FROM m.moeda AND paga_em IS NOT NULL AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date = v_hoje), 0),
         'mes', coalesce((SELECT sum(valor) FROM rc WHERE moeda IS NOT DISTINCT FROM m.moeda AND paga_em IS NOT NULL AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date >= v_mes), 0),
         'mes_passado', coalesce((SELECT sum(valor) FROM rc WHERE moeda IS NOT DISTINCT FROM m.moeda AND paga_em IS NOT NULL AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date >= v_mes_ant AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date < v_mes), 0),
-        'mes_passado_ate_hoje', coalesce((SELECT sum(valor) FROM rc WHERE moeda IS NOT DISTINCT FROM m.moeda AND paga_em IS NOT NULL AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date >= v_mes_ant AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date <= (v_mes_ant + (v_hoje - v_mes))), 0),
+        'mes_passado_ate_hoje', coalesce((SELECT sum(valor) FROM rc WHERE moeda IS NOT DISTINCT FROM m.moeda AND paga_em IS NOT NULL AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date >= v_mes_ant AND (paga_em AT TIME ZONE 'America/Sao_Paulo')::date <= least(v_mes_ant + (v_hoje - v_mes), v_mes - 1)), 0),
         'devolvido_mes', coalesce((SELECT sum(valor) FROM rc WHERE moeda IS NOT DISTINCT FROM m.moeda AND status IN ('reembolsada', 'contestada') AND (devolvida_em AT TIME ZONE 'America/Sao_Paulo')::date >= v_mes), 0),
         'mrr', coalesce((SELECT sum(round(ultimo_valor / greatest(coalesce(ultimo_periodo, 1), 1), 2)) FROM ra WHERE ultima_moeda IS NOT DISTINCT FROM m.moeda AND situacao IN ('em_dia', 'vence_logo') AND ultimo_valor IS NOT NULL), 0),
         'previsto_7', coalesce((SELECT sum(ultimo_valor) FROM ra WHERE ultima_moeda IS NOT DISTINCT FROM m.moeda AND situacao IN ('em_dia', 'vence_logo') AND expires_at >= now() AND expires_at < now() + interval '7 days'), 0),
         'previsto_30', coalesce((SELECT sum(ultimo_valor) FROM ra WHERE ultima_moeda IS NOT DISTINCT FROM m.moeda AND situacao IN ('em_dia', 'vence_logo') AND expires_at >= now() AND expires_at < now() + interval '30 days'), 0),
         'atraso_valor', coalesce((SELECT sum(coalesce(pend_valor, ultimo_valor)) FROM ra WHERE coalesce(pend_moeda, ultima_moeda) IS NOT DISTINCT FROM m.moeda AND situacao IN ('atrasado', 'suspenso')), 0),
         'atraso_qtd', (SELECT count(*) FROM ra WHERE coalesce(pend_moeda, ultima_moeda) IS NOT DISTINCT FROM m.moeda AND situacao IN ('atrasado', 'suspenso')),
-        'serie', coalesce((SELECT jsonb_agg(jsonb_build_object('dia', d.dia, 'valor', coalesce(s.v, 0)) ORDER BY d.dia)
+        'serie', coalesce((SELECT jsonb_agg(jsonb_build_object('dia', d.dia::date, 'valor', coalesce(s.v, 0)) ORDER BY d.dia)
                     FROM generate_series(v_hoje - 29, v_hoje, interval '1 day') AS d(dia)
                     LEFT JOIN (SELECT (paga_em AT TIME ZONE 'America/Sao_Paulo')::date AS dia, sum(valor) AS v FROM rc
                                 WHERE moeda IS NOT DISTINCT FROM m.moeda AND paga_em IS NOT NULL GROUP BY 1) s ON s.dia = d.dia::date), '[]'::jsonb)
@@ -584,7 +612,7 @@ BEGIN
 END;
 $$;
 
--- Faturas: lista com filtros. _status: todas | paga | em_aberto | vencida (vencida + expirada) | recusada | reembolsada | contestada.
+-- Faturas: lista com filtros. _status: todas | paga | em_aberto | vencida (mensalidade atrasada) | expirada (Pix/PayPal não pago) | recusada | reembolsada | contestada.
 CREATE OR REPLACE FUNCTION public.admin_receita_faturas(
   _admin_email text, _admin_password text, _status text DEFAULT 'todas', _de date DEFAULT NULL, _ate date DEFAULT NULL,
   _moeda text DEFAULT NULL, _busca text DEFAULT '', _limite integer DEFAULT 50, _deslocamento integer DEFAULT 0)
@@ -601,7 +629,6 @@ BEGIN
     SELECT c.*, (coalesce(c.paga_em, c.criada_em) AT TIME ZONE 'America/Sao_Paulo')::date AS dia, public.receita_eh_teste(c.email) AS teste
       FROM public.receita_cobrancas c
      WHERE (coalesce(_status, 'todas') = 'todas'
-            OR (_status = 'vencida' AND c.status IN ('vencida', 'expirada'))
             OR c.status = _status)
        AND (_moeda IS NULL OR _moeda = '' OR c.moeda IS NOT DISTINCT FROM upper(_moeda))
        AND (v_busca = '' OR strpos(lower(c.email), v_busca) > 0 OR strpos(lower(coalesce(c.nome, '')), v_busca) > 0

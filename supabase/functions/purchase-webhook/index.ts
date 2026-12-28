@@ -122,8 +122,9 @@ function agendarReceita(raw: unknown) {
       try {
         const cliente = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
         const chamada = cliente.rpc("receita_registrar", { _l: lanc, _simular: false });
-        const limite = new Promise<{ error: { message: string } }>((r) => setTimeout(() => r({ error: { message: "demorou mais de 8 s" } }), 8000));
-        const { data, error } = await Promise.race([chamada, limite]) as { data?: { resultado?: string }; error?: { message?: string; code?: string } | null };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const limite = new Promise<{ error: { message: string } }>((r) => { timer = setTimeout(() => r({ error: { message: "demorou mais de 8 s" } }), 8000); });
+        const { data, error } = await Promise.race([chamada, limite]).finally(() => clearTimeout(timer)) as { data?: { resultado?: string }; error?: { message?: string; code?: string } | null };
         if (error) console.error(`Receita: não gravou ${lanc.evento} de ${mascararEmail(lanc.email)} (${error.code ?? ""} ${error.message ?? ""}; rode o SQL 2026-12-27 receita)`);
         else console.log(`Receita: ${lanc.evento} ${lanc.pedido ?? ""} → ${data?.resultado ?? "?"}`);
       } catch (e) {

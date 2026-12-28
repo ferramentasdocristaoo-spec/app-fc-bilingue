@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Download, ExternalLink, Mail, MessageCircle, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Esqueleto, Kpi, Vazio, fmt } from "../admin-ui";
@@ -57,7 +57,7 @@ const Pessoa = ({ a, onAbrir }: { a: { email: string; nome: string | null }; onA
 // ---------------------------------------------------------------------------------------------------
 
 const FILTROS_STATUS: [string, string][] = [
-  ["todas", "Todas"], ["paga", "Pagas"], ["em_aberto", "Em aberto"], ["vencida", "Vencidas"], ["recusada", "Recusadas"], ["reembolsada", "Reembolsadas"], ["contestada", "Contestadas"],
+  ["todas", "Todas"], ["paga", "Pagas"], ["em_aberto", "Em aberto"], ["vencida", "Mensalidade vencida"], ["expirada", "Pix/PayPal não pago"], ["recusada", "Recusadas"], ["reembolsada", "Reembolsadas"], ["contestada", "Contestadas"],
 ];
 const PERIODOS: [string, string][] = [["30", "Últimos 30 dias"], ["7", "Últimos 7 dias"], ["mes", "Este mês"], ["mes_passado", "Mês passado"], ["90", "Últimos 90 dias"], ["tudo", "Tudo"]];
 
@@ -88,11 +88,14 @@ export function FaturasView(c: Comum) {
   const [falha, setFalha] = useState<Falha | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [exportando, setExportando] = useState(false);
+  const [buscandoMais, setBuscandoMais] = useState(false);
   const [tentativa, setTentativa] = useState(0);
 
   // A busca espera a pessoa parar de digitar.
   useEffect(() => { const t = setTimeout(() => setBuscaFeita(busca), 400); return () => clearTimeout(t); }, [busca]);
   const filtro: FiltroFaturas = useMemo(() => ({ status, ...datasDoPeriodo(periodo), moeda: moeda || null, busca: buscaFeita }), [status, periodo, moeda, buscaFeita]);
+  const filtroAtual = useRef(filtro);
+  filtroAtual.current = filtro;
 
   useEffect(() => {
     let vivo = true;
@@ -103,10 +106,17 @@ export function FaturasView(c: Comum) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtro, tentativa]);
 
-  const linhas = [...(pag?.linhas ?? []), ...mais];
+  // Sem repetir linha (toque duplo no "Mostrar mais") e sem misturar resposta de um filtro antigo.
+  const linhas = [...new Map([...(pag?.linhas ?? []), ...mais].map((l) => [l.id, l])).values()];
   const carregarMais = async () => {
-    try { const d = await lerFaturas(c.creds, filtro, PAGINA, linhas.length); setMais((m) => [...m, ...d.linhas]); }
-    catch (e) { setFalha(falhaDe(e, c.onUnauthorized)); }
+    if (buscandoMais) return;
+    setBuscandoMais(true);
+    const doFiltro = filtro;
+    try {
+      const d = await lerFaturas(c.creds, doFiltro, PAGINA, linhas.length);
+      setMais((m) => (doFiltro === filtroAtual.current ? [...m, ...d.linhas] : m));
+    } catch (e) { setFalha(falhaDe(e, c.onUnauthorized)); }
+    finally { setBuscandoMais(false); }
   };
 
   const exportar = async () => {
@@ -176,7 +186,7 @@ export function FaturasView(c: Comum) {
               </tbody>
             </table>
           </div>
-          {linhas.length < pag.total && <button type="button" className="adm-chip adm-rc-mais" onClick={carregarMais}>Mostrar mais ({fmt(pag.total - linhas.length)} restantes)</button>}
+          {linhas.length < pag.total && <button type="button" className="adm-chip adm-rc-mais" onClick={carregarMais} disabled={buscandoMais}>{buscandoMais ? "Carregando…" : "Mostrar mais"} ({fmt(pag.total - linhas.length)} restantes)</button>}
           <AvisoBruto />
         </>
       )}
@@ -189,7 +199,7 @@ export function FaturasView(c: Comum) {
 // ---------------------------------------------------------------------------------------------------
 
 const FILTROS_SITUACAO: [string, string, (a: Assinante) => boolean][] = [
-  ["pagando", "Pagando", (a) => a.origem_acesso === "pago" && ["em_dia", "vence_logo", "atrasado", "suspenso"].includes(a.situacao)],
+  ["pagando", "Pagando", pagaAgora],
   ["em_dia", "Em dia", (a) => a.situacao === "em_dia"],
   ["vence_logo", "Vence em breve", (a) => a.situacao === "vence_logo"],
   ["atrasado", "Atrasados", (a) => a.situacao === "atrasado"],

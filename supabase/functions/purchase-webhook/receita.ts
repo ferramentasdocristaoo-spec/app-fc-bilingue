@@ -47,6 +47,8 @@ export interface Lancamento {
   renovacao_numero: number | null;
   renovacao: boolean;
   candidatos: string[];
+  /** O produto é do FC (SKU conhecido). Sem isso e sem sku_plans, o SQL ignora (ex.: e-book da Livraria). */
+  produto_fc: boolean;
   produto_id: string | null;
   produto_sku: string | null;
   produto_nome: string | null;
@@ -151,6 +153,7 @@ export function lancamentoDoAviso(raw: unknown): Lancamento | null {
     renovacao_numero: str(d.renovacao_numero) !== "" && Number.isInteger(renov) && renov >= 0 ? renov : null,
     renovacao: str(d.sale_type).toLowerCase() === "renewal" || evento === "assinatura_renovada" || (Number.isInteger(renov) && renov >= 1),
     candidatos: cands,
+    produto_fc: moedaDoProduto(cands) !== null,
     produto_id: ou(d.product_id),
     produto_sku: ou(d.product_sku),
     produto_nome: ou(d.product_name),
@@ -168,7 +171,8 @@ export function lancamentoDoAviso(raw: unknown): Lancamento | null {
     vence_em: dia(d.due_date),
     link_pagamento: linkHttps(d.payment_url),
     motivo_recusa: null,
-    ocorreu_em: quando(d.event_time) ?? quando(e.body.timestamp),
+    // event_time é a hora em que a KawaiPay montou o aviso (≈ pagamento; numa retentativa, mais tarde). paid_at, se um dia vier, vale mais.
+    ocorreu_em: quando(d.paid_at) ?? quando(d.event_time) ?? quando(e.body.timestamp),
     utm: utmDe(d),
     itens,
     origem: "webhook",
@@ -196,33 +200,23 @@ const CLASSE_DO_STATUS: Record<string, ClasseReceita> = {
   paid: "pago", pending: "aberto", refused: "recusa", expired: "expirado", refunded: "reembolso", chargeback: "chargeback",
 };
 
-/**
- * Uma venda exportada → lançamentos (reembolsada/contestada vira "pago" + "reembolso"/"chargeback", para o
- * recebido e o devolvido ficarem nos dias certos). Venda sem e-mail ou status desconhecido → [].
- */
-export function lancamentosDaVenda(v: unknown): Lancamento[] {
-  if (!isObj(v)) return [];
-  const cliente = isObj(v.customer) ? v.customer : {};
+/** Venda (ou item) exportada → lançamentos de UM pedido. Produto fora do FC → []. */
+function lancamentosDoPedido(v: Obj, cliente: Obj, statusPai: string, pai: Obj | null): Lancamento[] {
   const email = str(cliente.email || v.customer_email).toLowerCase();
-  const status = str(v.status).toLowerCase();
+  const status = (str(v.status) || statusPai).toLowerCase();
   const classe = CLASSE_DO_STATUS[status];
   if (!classe || !email.includes("@")) return [];
   const produto = isObj(v.product) ? v.product : {};
   const numero = Number(produto.id ?? v.product_id);
   const sku = str(v.product_sku) || (Number.isInteger(numero) ? SKU_DO_NUMERO[numero] ?? "" : "");
-  const cands = [...new Set([sku, str(produto.uuid), Number.isInteger(numero) ? String(numero) : ""].filter(Boolean))];
+  // Só produtos do FC (a loja vende outras coisas, como os e-books da Livraria).
+  if (!sku || !moedaDoProduto([sku])) return [];
+  const fonte = pai ?? v;
   const val = valor(v.amount);
-  const moeda = /^[A-Za-z]{3}$/.test(str(v.currency)) ? str(v.currency).toUpperCase() : moedaDoProduto(cands);
+  const moeda = /^[A-Za-z]{3}$/.test(str(fonte.currency)) ? str(fonte.currency).toUpperCase() : moedaDoProduto([sku]);
   const renov = Number(v.renovacao_numero);
   const brl = moeda === "BRL" && numero === 10609 && val !== null ? MESES_BR_PELO_VALOR[val.toFixed(2)] ?? null : null;
-  const itens = (Array.isArray(v.items) ? v.items : []).filter(isObj).map((i) => {
-    const n = Number(i.product_id ?? i.id);
-    return {
-      produto_id: Number.isInteger(n) ? SKU_DO_NUMERO[n] ?? String(n) : ou(i.product_id ?? i.id),
-      sku: ou(i.sku) ?? (Number.isInteger(n) ? SKU_DO_NUMERO[n] ?? null : null),
-      nome: ou(i.name ?? i.product_name), valor: valor(i.amount), status: ou(i.status) ?? "paid",
-    };
-  });
+  const pagoOuDevolvido = classe === "pago" || classe === "reembolso" || classe === "chargeback";
   const base: Lancamento = {
     classe: classe === "reembolso" || classe === "chargeback" ? "pago" : classe,
     evento: `importacao_${status}`,
@@ -232,31 +226,47 @@ export function lancamentosDaVenda(v: unknown): Lancamento[] {
     assinatura: ou(v.subscription_id),
     renovacao_numero: Number.isInteger(renov) && renov >= 0 && str(v.renovacao_numero) !== "" ? renov : null,
     renovacao: str(v.sale_type).toLowerCase() === "renewal" || (Number.isInteger(renov) && renov >= 1),
-    candidatos: cands,
-    produto_id: ou(produto.uuid) ?? (Number.isInteger(numero) ? String(numero) : null),
-    produto_sku: sku || null,
+    candidatos: [...new Set([sku, Number.isInteger(numero) ? String(numero) : ""].filter(Boolean))],
+    produto_id: Number.isInteger(numero) ? String(numero) : null,
+    produto_sku: sku,
     produto_nome: ou(produto.name ?? v.product_name),
+    produto_fc: true,
     nome: ou(cliente.name),
     telefone: ou(cliente.phone),
     valor: val,
     valor_liquido: null,
     moeda,
-    forma: ou(v.method ?? v.payment_method),
-    adquirente: ou(v.gateway),
-    parcelas: Number.isInteger(Number(v.installments)) && Number(v.installments) > 0 ? Number(v.installments) : null,
+    forma: ou(v.method ?? v.payment_method ?? fonte.method),
+    adquirente: ou(v.gateway ?? fonte.gateway),
+    parcelas: Number.isInteger(Number(fonte.installments)) && Number(fonte.installments) > 0 ? Number(fonte.installments) : null,
     periodo_meses: mesesDo(v) ?? brl,
     valido_ate: null,
     vence_em: null,
     link_pagamento: null,
-    motivo_recusa: ou(v.refusal_reason),
-    ocorreu_em: quando(classe === "pago" || classe === "reembolso" || classe === "chargeback" ? v.paid_at ?? v.created_at : v.created_at),
-    utm: utmDe(v),
-    itens: classe === "pago" || classe === "reembolso" || classe === "chargeback" ? itens : [],
+    motivo_recusa: ou(v.refusal_reason ?? fonte.refusal_reason),
+    ocorreu_em: quando(pagoOuDevolvido ? v.paid_at ?? fonte.paid_at ?? v.created_at ?? fonte.created_at : v.created_at ?? fonte.created_at),
+    utm: utmDe(fonte),
+    itens: [],
     origem: "importacao",
   };
   if (base.classe === "pago" && !base.ocorreu_em) return [];
   if (classe !== "reembolso" && classe !== "chargeback") return [base];
   // Devolvida: o pagamento entra no dia em que foi pago e a devolução no dia dela (ou, sem data, no do pagamento).
-  const devolvido: Lancamento = { ...base, classe, evento: `importacao_${status}`, itens: [], ocorreu_em: quando(v.refunded_at ?? v.updated_at) ?? base.ocorreu_em };
+  const devolvido: Lancamento = { ...base, classe, ocorreu_em: quando(v.refunded_at ?? v.updated_at) ?? base.ocorreu_em };
   return base.ocorreu_em ? [base, devolvido] : [devolvido];
+}
+
+/**
+ * Uma venda exportada → lançamentos (reembolsada/contestada vira "pago" + "reembolso"/"chargeback", para o
+ * recebido e o devolvido ficarem nos dias certos). Cada item (bump) com número de pedido próprio vira lançamento
+ * próprio (casa com o bump gravado pelo webhook). Sem e-mail, status desconhecido ou produto fora do FC → [].
+ */
+export function lancamentosDaVenda(v: unknown): Lancamento[] {
+  if (!isObj(v)) return [];
+  const cliente = isObj(v.customer) ? v.customer : {};
+  const principal = lancamentosDoPedido(v, cliente, str(v.status), null);
+  const itens = (Array.isArray(v.items) ? v.items : []).filter(isObj).flatMap((i) => lancamentosDoPedido(
+    { ...i, order_number: i.order_number ?? (v.order_number ? `${v.order_number}:item:${str(isObj(i.product) ? i.product.id : i.product_id)}` : undefined) },
+    cliente, str(v.status), v));
+  return [...principal, ...itens];
 }

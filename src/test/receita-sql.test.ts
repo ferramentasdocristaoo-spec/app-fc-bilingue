@@ -102,11 +102,22 @@ describe("receita_registrar: uma linha por cobrança, nunca soma duas vezes", ()
     expect(await cobranca("lower(email) = 'ana@fc.test'")).toHaveLength(1);
   });
 
-  it("renovação com pedido novo vira outra cobrança; com o mesmo número mas outra renovação também", async () => {
-    expect((await registrar({ classe: "pago", evento: "assinatura_renovada", email: "ana@fc.test", pedido: "KP0002", assinatura: "sub-ana", renovacao_numero: 1, candidatos: ["KS10594"], valor: 19.9, ocorreu_em: iso(1) })).resultado).toBe("novo");
-    expect((await registrar({ classe: "pago", evento: "assinatura_renovada", email: "ana@fc.test", pedido: "KP0002", assinatura: "sub-ana", renovacao_numero: 2, candidatos: ["KS10594"], valor: 19.9, ocorreu_em: iso(0) })).resultado).toBe("novo");
-    const r = await cobranca("lower(email) = 'ana@fc.test' AND tipo = 'renovacao' ORDER BY renovacao_numero");
-    expect(r.map((x) => x.chave)).toEqual(["KP0002", "KP0002:r2"]);
+  it("renovação com pedido novo vira outra cobrança; reenvio com renovacao_numero recalculado NÃO soma de novo", async () => {
+    const renov = { classe: "pago", evento: "assinatura_renovada", email: "ana@fc.test", pedido: "KP0002", assinatura: "sub-ana", renovacao_numero: 1, candidatos: ["KS10594"], valor: 19.9, ocorreu_em: iso(1) };
+    expect((await registrar(renov)).resultado).toBe("novo");
+    // A KawaiPay recalcula renovacao_numero a cada envio: o mesmo pedido reenviado com 2 é o mesmo dinheiro.
+    expect((await registrar({ ...renov, renovacao_numero: 2 })).resultado).toBe("repetido");
+    // Renovação avisada com o número do pedido da 1ª compra: outra cobrança.
+    expect((await registrar({ ...renov, pedido: "KP0001", renovacao_numero: 2, ocorreu_em: iso(0), valido_ate: dia(30) })).resultado).toBe("novo");
+    const r = await cobranca("lower(email) = 'ana@fc.test' ORDER BY criada_em");
+    expect(r.map((x) => [x.chave, x.tipo])).toEqual([["KP0001", "primeira"], ["KP0002", "renovacao"], [`KP0001:renovacao:${dia(30)}`, "renovacao"]]);
+  });
+
+  it("aviso igual em paralelo grava uma vez só", async () => {
+    const l = { classe: "pago", email: "par@fc.test", pedido: "KP-PAR", candidatos: ["KS10594"], valor: 19.9, ocorreu_em: iso(2) };
+    const rs = await Promise.allSettled([registrar(l), registrar(l)]);
+    expect(rs.filter((x) => x.status === "fulfilled").length).toBeGreaterThan(0);
+    expect(await cobranca("pedido = 'KP-PAR'")).toHaveLength(1);
   });
 
   it("importação parecida (mesmo e-mail, valor e minuto, outro número) não duplica", async () => {
@@ -160,9 +171,23 @@ describe("receita_registrar: uma linha por cobrança, nunca soma duas vezes", ()
     expect((await cobranca("pedido = 'KP0500'"))[0]).toMatchObject({ moeda: "USD", plano: "intl_12m" });
   });
 
-  it("produto sem moeda conhecida fica sem moeda (não vira real)", async () => {
-    await registrar({ classe: "pago", email: "gil@fc.test", pedido: "KP0600", candidatos: ["X-DESCONHECIDO"], valor: 10, ocorreu_em: iso(0) });
-    expect((await cobranca("pedido = 'KP0600'"))[0]).toMatchObject({ moeda: null, tipo: "avulso" });
+  it("produto que não é do FC (ex.: e-book da Livraria na mesma loja) fica fora da receita", async () => {
+    expect(await registrar({ classe: "pago", email: "gil@fc.test", pedido: "KP0600", candidatos: ["X-EBOOK"], valor: 10, ocorreu_em: iso(0) })).toMatchObject({ resultado: "ignorado", motivo: "produto_fora_do_fc" });
+    expect(await cobranca("pedido = 'KP0600'")).toHaveLength(0);
+    // Produto do FC ainda fora do sku_plans (ex.: idiomas antes do SQL de 24/12): entra pelo produto_fc.
+    expect((await registrar({ classe: "pago", email: "gil@fc.test", pedido: "KP0601", candidatos: ["KS10877"], produto_fc: true, moeda: "BRL", valor: 29.9, ocorreu_em: iso(0) })).resultado).toBe("novo");
+  });
+
+  it("cartão recusado e depois Pix gerado no mesmo pedido: fica em aberto (vale o último)", async () => {
+    await registrar({ classe: "recusa", email: "rec@fc.test", pedido: "KP-REC", candidatos: ["KS10594"], valor: 19.9 });
+    await registrar({ classe: "aberto", email: "rec@fc.test", pedido: "KP-REC", candidatos: ["KS10594"], valor: 19.9 });
+    expect((await cobranca("pedido = 'KP-REC'"))[0].status).toBe("em_aberto");
+  });
+
+  it("pendência fecha com qualquer pagamento de assinatura do e-mail (mesmo por outro checkout)", async () => {
+    await registrar({ classe: "atraso", email: "nova@fc.test", assinatura: "sub-velha", candidatos: ["KS10594"], valor: 19.9, valido_ate: dia(-3), ocorreu_em: iso(2) });
+    await registrar({ classe: "pago", email: "nova@fc.test", pedido: "KP-NOVA", assinatura: "sub-nova", candidatos: ["KS10594"], valor: 19.9, ocorreu_em: iso(0) });
+    expect((await cobranca("lower(email) = 'nova@fc.test' AND tipo = 'pendencia'"))[0].status).toBe("regularizada");
   });
 
   it("atrasada abre pendência com link; repetida não duplica; renovação paga regulariza", async () => {
@@ -189,8 +214,10 @@ describe("receita_registrar: uma linha por cobrança, nunca soma duas vezes", ()
     await registrar({ classe: "atraso", email: "ivo@fc.test", assinatura: "sub-ivo", candidatos: ["KS10594"], valor: 19.9, valido_ate: dia(-1), ocorreu_em: iso(0) });
     await registrar({ classe: "cancelamento", evento: "assinatura_cancelada", email: "ivo@fc.test", assinatura: "sub-ivo", candidatos: ["KS10594"], ocorreu_em: iso(0) });
     expect((await cobranca("lower(email) = 'ivo@fc.test'"))[0].status).toBe("cancelada");
-    const resumo = await adminRpc<{ mes: { canceladas: number } }>("SELECT public.admin_receita_resumo('', '') AS v");
+    const resumo = await adminRpc<{ mes: { canceladas: number }; moedas: Array<{ moeda: string; serie: Array<{ dia: string }> }> }>("SELECT public.admin_receita_resumo('', '') AS v");
     expect(resumo.mes.canceladas).toBeGreaterThanOrEqual(1);
+    // O dia do gráfico sai como data pura (AAAA-MM-DD), sem hora (senão o navegador mostra o dia anterior).
+    expect(resumo.moedas[0].serie.at(-1)!.dia).toBe(dia(0));
   });
 
   it("dados inválidos são ignorados sem erro", async () => {
@@ -208,8 +235,9 @@ describe("leitura do Admin", () => {
     const usd = r.moedas.find((m) => m.moeda === "USD")!;
     expect(usd.hoje).toBe(9.9);
     expect(brl.serie).toHaveLength(30);
-    // R$ de hoje: renovação da Ana (19,90) + renovação do Hugo (19,90); a conta do dono não entra.
-    expect(brl.hoje).toBeCloseTo(39.8, 2);
+    // R$ de hoje: renovações da Ana e do Hugo (19,90 cada) + idioma do Gil (29,90) + 1ª compra da Nova (19,90);
+    // a conta do dono (19,90) não entra.
+    expect(brl.hoje).toBeCloseTo(89.6, 2);
     expect(r.teste_cobrancas).toBe(1);
     expect(r.moedas[0].moeda).toBe("BRL");
   });

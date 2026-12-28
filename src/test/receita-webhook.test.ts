@@ -105,10 +105,15 @@ describe("importação: venda exportada da KawaiPay → lançamentos", () => {
     expect(r).toMatchObject({ classe: "recusa", motivo_recusa: "Saldo insuficiente" });
   });
 
-  it("internacional em euro e itens do pedido", () => {
-    const [l] = lancamentosDaVenda(venda({ currency: "EUR", amount: 9.9, product: { id: 10855, name: "FC DE" }, items: [{ product_id: 10891, name: "Inglês", amount: 29.9 }] }));
-    expect(l).toMatchObject({ moeda: "EUR", produto_sku: "KS10840", periodo_meses: null });
-    expect(l.itens[0]).toMatchObject({ produto_id: "KS10876", valor: 29.9, status: "paid" });
+  it("internacional em euro; bump do relatório (formato real: product.id + order_number) vira lançamento próprio", () => {
+    const ls = lancamentosDaVenda(venda({ currency: "EUR", amount: 9.9, product: { id: 10855, name: "FC DE" },
+      items: [{ order_number: "KP20000002", product: { id: 10891, name: "Inglês" }, amount: 29.9, status: "paid" }] }));
+    expect(ls[0]).toMatchObject({ moeda: "EUR", produto_sku: "KS10840", periodo_meses: null, pedido: "KP20000001" });
+    expect(ls[1]).toMatchObject({ pedido: "KP20000002", produto_sku: "KS10876", valor: 29.9, classe: "pago", produto_fc: true });
+  });
+
+  it("produto que não é do FC (e-book) fica de fora", () => {
+    expect(lancamentosDaVenda(venda({ product: { id: 55555, name: "E-book" } }))).toEqual([]);
   });
 
   it("sem e-mail ou status desconhecido: nada", () => {

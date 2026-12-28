@@ -50,7 +50,7 @@ describe("nomes em português simples", () => {
 
 describe("Está tudo em dia?", () => {
   const resumo = (o: Partial<Resumo["assinantes"]> = {}, atraso = 0): Resumo => ({
-    hoje: "2026-12-27", tem_dados: true, historico_desde: null, ultimo_aviso: null,
+    hoje: "2026-12-27", tem_dados: true, historico_desde: null, ultimo_aviso: new Date().toISOString(),
     moedas: [{ moeda: "BRL", hoje: 0, mes: 0, mes_passado: 0, mes_passado_ate_hoje: 0, devolvido_mes: 0, mrr: 0, previsto_7: 0, previsto_30: 0, atraso_valor: atraso, atraso_qtd: 0, serie: [] }],
     assinantes: { ativos: 10, em_dia: 10, vence_logo: 0, atrasados: 0, suspensos: 0, vencidos: 0, cancelados: 0, sem_registro: 0, vitalicios: 0, teste: 0, ...o },
     mes: { novas: 0, renovacoes: 0, pacotes: 0, canceladas: 0, reembolsos: 0, recusadas: 0 }, por_plano: [], por_forma: [], por_produto: [], teste_cobrancas: 0,
@@ -58,6 +58,11 @@ describe("Está tudo em dia?", () => {
   it("sem dados: diz que não há dados (nada de zero enganoso)", () => {
     expect(fraseDoDia(null).tom).toBe("vazio");
     expect(fraseDoDia({ ...resumo(), tem_dados: false }).titulo).toMatch(/Ainda não há dados/);
+  });
+  it("webhook parado não parece 'tudo em dia'", () => {
+    const f = fraseDoDia({ ...resumo(), ultimo_aviso: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+    expect(f.tom).toBe("warn");
+    expect(f.texto).toMatch(/não manda aviso há 5 dias/);
   });
   it("tudo em dia / atrasados com o valor", () => {
     expect(fraseDoDia(resumo()).titulo).toBe("Sim, está tudo em dia.");
