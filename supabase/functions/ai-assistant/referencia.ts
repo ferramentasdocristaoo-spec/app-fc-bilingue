@@ -116,3 +116,16 @@ export function payloadDoCache(action: string, payload: Record<string, unknown>,
   const muda = action === "raio-x" || (action === "gerar-esboco" && !!payload.textoBase);
   return muda && idioma !== "pt-BR" ? { ...payload, _v: 2 } : payload;
 }
+
+/** A resposta veio em português para quem usa outro idioma? Só palavras que não existem em en/es/fr/it/de. */
+export function veioEmPortugues(resposta: unknown, idioma: Idioma): boolean {
+  if (idioma === "pt-BR" || idioma === "pt-PT") return false;
+  const textos: string[] = [];
+  const juntar = (v: unknown): void => {
+    if (typeof v === "string") textos.push(v);
+    else if (v && typeof v === "object") Object.values(v).forEach(juntar);
+  };
+  juntar(resposta);
+  const achados = textos.join("\n").match(/(?<![\p{L}])(?:não|você|vocês|são|também|uma|porém|então|coração|às|aos|pelo|pela)(?![\p{L}])|\p{L}(?:ção|ções)(?![\p{L}])/giu);
+  return (achados?.length ?? 0) >= 3;
+}

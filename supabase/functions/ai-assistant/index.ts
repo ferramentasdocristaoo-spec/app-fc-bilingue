@@ -10,7 +10,7 @@ import {
   type CacheStore,
   type CacheTargets,
 } from "./shared-cache.ts";
-import { BIBLIAS, buscarVersoes, escreverReferencia, lerReferencia, normalizarIdioma, payloadDoCache } from "./referencia.ts";
+import { BIBLIAS, buscarVersoes, escreverReferencia, lerReferencia, normalizarIdioma, payloadDoCache, veioEmPortugues } from "./referencia.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -128,8 +128,7 @@ async function callOpenAI(system: string, user: string, toolDef: any) {
   throw { status: 500, message: "Falha ao processar resposta da IA." };
 }
 
-// O primeiro argumento (_legacyKey) é mantido só para não mexer nas chamadas; as chaves vêm dos secrets.
-async function callAiStructured(_legacyKey: string, system: string, user: string, toolDef: any) {
+async function callAiUmaVez(system: string, user: string, toolDef: any) {
   const hasAnthropic = !!Deno.env.get("ANTHROPIC_API_KEY");
   const hasOpenAI = !!Deno.env.get("OPENAI_API_KEY");
   if (hasAnthropic) {
@@ -162,6 +161,19 @@ serve(async (req) => {
     const lang = payload.lang || "pt-PT";
     const idioma = normalizarIdioma(lang);
     const langName = getLangName(lang);
+
+    // O primeiro argumento é mantido só para não mexer nas chamadas; as chaves vêm dos secrets.
+    // Fora do português, confere o idioma da resposta: veio em português, pede de novo uma vez; insistiu, é erro
+    // (a tela oferece "tentar de novo") e nada vai para o cache.
+    const callAiStructured = async (_legacyKey: string, system: string, user: string, toolDef: any) => {
+      const lembrete = `\n\nWrite every value in ${langName}. The JSON field names are only technical identifiers: never answer in their language.`;
+      for (let vez = 1; vez <= 2; vez++) {
+        const resposta = await callAiUmaVez(system, user + (idioma.startsWith("pt") ? "" : lembrete), toolDef);
+        if (!veioEmPortugues(resposta, idioma)) return resposta;
+        console.warn(`Resposta em português para [${idioma}] em ${action} (tentativa ${vez})`);
+      }
+      throw { status: 502, message: "A resposta veio no idioma errado. Tente de novo." };
+    };
 
     // Editorial generation is an admin-only operation because it consumes paid AI tokens.
     // Credentials are validated before cache access and are never included in cache keys.

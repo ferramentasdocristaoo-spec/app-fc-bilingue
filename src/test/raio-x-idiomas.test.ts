@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { VERSIONS_BY_LANG } from "@/data/bible-versions";
-import { BIBLIAS, IDIOMAS, LIVROS, buscarVersoes, escreverReferencia, lerReferencia, limparTexto, normalizarIdioma, payloadDoCache } from "../../supabase/functions/ai-assistant/referencia";
+import { BIBLIAS, IDIOMAS, LIVROS, buscarVersoes, escreverReferencia, lerReferencia, limparTexto, normalizarIdioma, payloadDoCache, veioEmPortugues } from "../../supabase/functions/ai-assistant/referencia";
 
 const livrosDoApp = (l: string) => JSON.parse(readFileSync(`src/i18n/locales/${l}/translation.json`, "utf8")).biblia.books;
 
@@ -51,6 +51,13 @@ describe("Raio-X no idioma da pessoa", () => {
     const aviso = async () => new Response(JSON.stringify([{ verse: 16, text: "A Biblica, Inc. me proibiu de usar a tradução NIV/NVI" }]));
     expect(await buscarVersoes(lerReferencia("João 3:16", "pt-BR")!, "pt-BR", { buscar: aviso as unknown as typeof fetch })).toEqual([]);
     for (const l of IDIOMAS) expect(BIBLIAS[l].map(([id]) => id).filter((id) => /^(NVI|NIV)/.test(id))).toEqual([]);
+  });
+  it("percebe resposta em português fora do português, sem confundir italiano e espanhol", () => {
+    const pt = { contexto_historico: "A carta não foi escrita em Roma. São palavras de consolação para você e também para uma igreja." };
+    for (const l of ["fr", "de", "it", "es", "en"] as const) expect(veioEmPortugues(pt, l)).toBe(true);
+    expect(veioEmPortugues(pt, "pt-BR")).toBe(false);
+    expect(veioEmPortugues({ a: "La sua fedeltà e la sua pace nascono dalla presenza di Dio, a sua volta" }, "it")).toBe(false);
+    expect(veioEmPortugues({ a: "La paz de Dios guarda su corazón; no es una emoción, sino una persona. También para ti." }, "es")).toBe(false);
   });
   it("limpa Strong e escreve a referência no idioma", () => {
     expect(limparTexto("For<S>1063</S> God<S>2316</S> so<S>3779</S>, loved")).toBe("For God so, loved");
