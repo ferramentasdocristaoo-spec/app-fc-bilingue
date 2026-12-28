@@ -10,6 +10,7 @@ import {
   type CacheStore,
   type CacheTargets,
 } from "./shared-cache.ts";
+import { BIBLIAS, buscarVersoes, escreverReferencia, lerReferencia, normalizarIdioma, payloadDoCache } from "./referencia.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -28,7 +29,7 @@ const LANG_NAMES: Record<string, string> = {
 };
 
 function getLangName(lang: string): string {
-  return LANG_NAMES[lang] || "European Portuguese (Portugal)";
+  return LANG_NAMES[normalizarIdioma(lang)];
 }
 
 // Tabela ai_cache (igual nos dois projetos) vista como um "store" do shared-cache.ts.
@@ -65,27 +66,6 @@ function brasilClient() {
   const key = Deno.env.get("FC_BRASIL_SERVICE_KEY");
   if (!url || !key) return null;
   return createClient(url, key, { auth: { persistSession: false } });
-}
-
-// Busca versículos reais na bible-api.com (tradução Almeida, sem API key)
-async function fetchBibleVerse(referencia: string): Promise<string | null> {
-  try {
-    const encoded = encodeURIComponent(referencia);
-    const res = await fetch(`https://bible-api.com/${encoded}?translation=almeida`);
-    if (!res.ok) {
-      console.warn(`bible-api.com retornou ${res.status} para "${referencia}"`);
-      return null;
-    }
-    const data = await res.json();
-    if (data.text) return data.text.trim();
-    if (data.verses && Array.isArray(data.verses)) {
-      return data.verses.map((v: any) => `${v.book_name} ${v.chapter}:${v.verse} - ${v.text}`).join("\n").trim();
-    }
-    return null;
-  } catch (e) {
-    console.warn("Erro ao buscar bible-api.com:", e);
-    return null;
-  }
 }
 
 // Provedor principal: Anthropic. Reserva: OpenAI (entra sozinha se a Anthropic falhar ou os créditos acabarem).
@@ -180,6 +160,7 @@ serve(async (req) => {
 
     // Extract and validate language
     const lang = payload.lang || "pt-PT";
+    const idioma = normalizarIdioma(lang);
     const langName = getLangName(lang);
 
     // Editorial generation is an admin-only operation because it consumes paid AI tokens.
@@ -237,7 +218,7 @@ serve(async (req) => {
     await sb.from("ai_request_log").insert({ request_key: rateLimitKey, action });
 
     // Chave local: action + payload com as chaves ordenadas (inclui lang).
-    const cacheKey = localCacheKey(payload);
+    const cacheKey = localCacheKey(payloadDoCache(action, payload, idioma));
 
     // pt-BR consulta e grava também no ai_cache do FC Brasil (chave sem lang = mesma fórmula de lá).
     // Qualquer falha lá cai no cache local e segue. Ver shared-cache.ts.
@@ -306,9 +287,10 @@ ${scriptureText}`,
 
         let contextoVersiculo = "";
         if (textoBase) {
-          const textoBiblico = await fetchBibleVerse(textoBase);
-          if (textoBiblico) {
-            contextoVersiculo = `\n\nBIBLICAL TEXT (Almeida translation):\n"${textoBiblico}"\n\nUse this real text as the basis of the sermon.`;
+          const ref = lerReferencia(textoBase, idioma);
+          const [real] = ref ? await buscarVersoes(ref, idioma, { quantas: 1 }) : [];
+          if (real) {
+            contextoVersiculo = `\n\nBIBLICAL TEXT (${real.sigla}, ${langName}):\n"${real.texto}"\n\nUse this real text as the basis of the sermon.`;
           }
         }
 
@@ -358,18 +340,33 @@ ${scriptureText}`,
       case "raio-x": {
         const { referencia } = payload;
 
-        let contextoVersiculo = "";
-        if (referencia) {
-          const textoBiblico = await fetchBibleVerse(referencia);
-          if (textoBiblico) {
-            contextoVersiculo = `\n\nBIBLICAL TEXT (Almeida translation):\n"${textoBiblico}"\n\nUse this real text as reference for the analysis.`;
-          }
-        }
+        // Texto real nas Bíblias do idioma da pessoa. Sem referência reconhecida (ou sem resposta), a IA escreve as
+        // versões, mas só com Bíblias publicadas naquele idioma.
+        const ref = lerReferencia(referencia, idioma);
+        const reais = ref ? await buscarVersoes(ref, idioma) : [];
+        const siglas = BIBLIAS[idioma].map(([, sigla]) => sigla).join(", ");
+        const contextoVersiculo = reais.length
+          ? `\n\nBIBLICAL TEXT in ${langName}:\n${reais.map((v) => `${v.sigla}: "${v.texto}"`).join("\n")}\n\nUse these real texts as reference for the analysis and quote the passage only from them.`
+          : "";
+        const camposVersoes = reais.length ? {} : {
+          versoes: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                sigla: { type: "string", description: `Abbreviation of a Bible published in ${langName} (${siglas})` },
+                texto: { type: "string", description: `Verse text in that version, always in ${langName}` },
+              },
+              required: ["sigla", "texto"],
+            },
+            description: `Verse in the ${langName} Bibles: ${siglas}`,
+          },
+        };
 
         result = await callAiStructured(
           OPENAI_API_KEY,
           `You are a biblical scholar specializing in exegesis and original languages. You MUST respond entirely in ${langName}.`,
-          `Do a complete X-Ray of the passage: ${referencia}. Include biblical versions, keywords in the original language, historical context, literary context and application.${contextoVersiculo}`,
+          `Do a complete X-Ray of the passage: ${referencia}. Include ${reais.length ? "" : "biblical versions, "}keywords in the original language, historical context, literary context and application.${contextoVersiculo}`,
           {
             name: "verse_analysis",
             description: "Returns complete verse analysis",
@@ -377,24 +374,13 @@ ${scriptureText}`,
               type: "object",
               properties: {
                 referencia: { type: "string", description: "The analyzed biblical reference" },
-                versoes: {
-                  type: "array",
-                  items: {
-                    type: "object",
-                    properties: {
-                      sigla: { type: "string", description: "Version abbreviation (NVI, ACF, NVT, ARA)" },
-                      texto: { type: "string", description: "Verse text in that version" },
-                    },
-                    required: ["sigla", "texto"],
-                  },
-                  description: "Verse in 4 different versions",
-                },
+                ...camposVersoes,
                 palavras_chave: {
                   type: "array",
                   items: {
                     type: "object",
                     properties: {
-                      palavra: { type: "string", description: "Word in the target language" },
+                      palavra: { type: "string", description: `Word in ${langName}` },
                       original: { type: "string", description: "Word in original language (Greek/Hebrew)" },
                       transliteracao: { type: "string" },
                       significado: { type: "string", description: "Meaning and nuances" },
@@ -407,10 +393,11 @@ ${scriptureText}`,
                 contexto_literario: { type: "string", description: "What comes before and after the passage" },
                 aplicacao: { type: "string", description: "Main teaching and current relevance" },
               },
-              required: ["referencia", "versoes", "palavras_chave", "contexto_historico", "contexto_literario", "aplicacao"],
+              required: ["referencia", ...Object.keys(camposVersoes), "palavras_chave", "contexto_historico", "contexto_literario", "aplicacao"],
             },
           }
         );
+        if (reais.length) result = { ...result, referencia: escreverReferencia(ref!, idioma), versoes: reais };
         break;
       }
 

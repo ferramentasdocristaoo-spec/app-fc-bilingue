@@ -316,8 +316,7 @@ const OficinaPage = () => {
         </div>
       ) : (
         <div className="oficina-from-empty">
-          Nenhuma nota de etapas anteriores guardada nesta semana. Os versículos e estudos que
-          fizer na Bíblia e no Raio-X aparecerão aqui automaticamente.
+          {t("oficina.semNotas")}
         </div>
       )}
     </div>

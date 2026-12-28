@@ -174,7 +174,8 @@
     "pdfPreparing": "Preparing the PDF…",
     "pdfReady": "PDF ready",
     "pdfSaved": "The file has been downloaded.",
-    "pdfFailed": "The PDF could not be created. We opened the browser's print window instead."
+    "pdfFailed": "The PDF could not be created. We opened the browser's print window instead.",
+    "semNotas": "No notes from the previous steps this week. The verses and studies you make in the Bible and in Verse X-Ray will appear here automatically."
   },
   "esbocos": {
     "description": "Manage all your saved outlines. Edit, share, or delete as needed.",

@@ -174,7 +174,8 @@
     "pdfPreparing": "PDF wird vorbereitet…",
     "pdfReady": "PDF fertig",
     "pdfSaved": "Die Datei wurde heruntergeladen.",
-    "pdfFailed": "Das PDF konnte nicht erstellt werden. Stattdessen wurde das Druckfenster des Browsers geöffnet."
+    "pdfFailed": "Das PDF konnte nicht erstellt werden. Stattdessen wurde das Druckfenster des Browsers geöffnet.",
+    "semNotas": "Diese Woche gibt es noch keine Notizen aus den vorherigen Schritten. Die Verse und Studien aus der Bibel und dem Vers-Röntgen erscheinen hier automatisch."
   },
   "esbocos": {
     "description": "Verwalten Sie alle Ihre gespeicherten Gliederungen. Bearbeiten, teilen oder löschen Sie nach Bedarf.",

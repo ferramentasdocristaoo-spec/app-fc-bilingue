@@ -174,7 +174,8 @@
     "pdfPreparing": "A preparar o PDF…",
     "pdfReady": "PDF pronto",
     "pdfSaved": "O ficheiro foi descarregado.",
-    "pdfFailed": "Não foi possível montar o PDF. Abrimos a impressão do navegador em alternativa."
+    "pdfFailed": "Não foi possível montar o PDF. Abrimos a impressão do navegador em alternativa.",
+    "semNotas": "Nenhuma nota de etapas anteriores guardada nesta semana. Os versículos e estudos que fizer na Bíblia e no Raio-X aparecerão aqui automaticamente."
   },
   "esbocos": {
     "description": "Gere todos os teus esboços guardados. Edita, partilha ou elimina conforme necessário.",

@@ -174,7 +174,8 @@
     "pdfPreparing": "Preparando o PDF…",
     "pdfReady": "PDF pronto",
     "pdfSaved": "O arquivo foi baixado.",
-    "pdfFailed": "Não foi possível montar o PDF. Abrimos a impressão do navegador no lugar."
+    "pdfFailed": "Não foi possível montar o PDF. Abrimos a impressão do navegador no lugar.",
+    "semNotas": "Nenhuma nota das etapas anteriores nesta semana. Os versículos e estudos que você fizer na Bíblia e no Raio-X aparecem aqui sozinhos."
   },
   "esbocos": {
     "description": "Gerencie todos os seus esboços salvos. Edite, compartilhe ou exclua conforme precisar.",

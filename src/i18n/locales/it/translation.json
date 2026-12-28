@@ -174,7 +174,8 @@
     "pdfPreparing": "Preparazione del PDF…",
     "pdfReady": "PDF pronto",
     "pdfSaved": "Il file è stato scaricato.",
-    "pdfFailed": "Non è stato possibile creare il PDF. Abbiamo aperto la stampa del browser al suo posto."
+    "pdfFailed": "Non è stato possibile creare il PDF. Abbiamo aperto la stampa del browser al suo posto.",
+    "semNotas": "Nessuna nota delle tappe precedenti questa settimana. I versetti e gli studi che farai nella Bibbia e nella Radiografia del Versetto appariranno qui automaticamente."
   },
   "esbocos": {
     "description": "Gestisci tutti i tuoi schemi salvati. Modifica, condividi o elimina secondo le necessità.",

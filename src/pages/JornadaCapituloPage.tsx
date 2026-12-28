@@ -38,6 +38,14 @@ export default function JornadaCapituloPage() {
   const saveNote = (value: string) => { setNote(value); journeyProgressRepository.saveNote(book.slug, chapterNumber, value); };
   const toggleComplete = () => { const value = !completed; setCompleted(value); journeyProgressRepository.setCompleted(book.slug, chapterNumber, value); };
   const nomesLista = (items: string[]) => items.join(" · ");
+  // O roteiro inicial de Gênesis guarda as referências com o nome do livro em português: troca pelo nome no idioma da tela.
+  const livrosPt = (i18n.getResource("pt-PT", "translation", "biblia.books") ?? []) as string[];
+  const livros = t("biblia.books", { returnObjects: true }) as string[];
+  const naLingua = (ref: string) => {
+    const m = /^(.+?) (\d+:.*)$/.exec(ref);
+    const k = m ? livrosPt.indexOf(m[1]) : -1;
+    return k >= 0 && livros[k] ? `${livros[k]} ${m![2]}` : ref;
+  };
   return <div className="chapter-journey-page">
     <header className="chapter-head">
       <Link className="ed-link chapter-back" to={`/jornada/${testament}/${book.slug}`}>← {bookTitle(book)}</Link>
@@ -55,7 +63,7 @@ export default function JornadaCapituloPage() {
           <dl>
             <div><dt>{t("journey.charactersLabel")}</dt><dd>{nomesLista(editorial.characters)}</dd></div>
             <div><dt>{t("journey.placesLabel")}</dt><dd>{nomesLista(editorial.places)}</dd></div>
-            {editorial.relatedReferences.length > 0 && <div><dt>{t("journey.referencesLabel")}</dt><dd className="italic">{nomesLista(editorial.relatedReferences)}</dd></div>}
+            {editorial.relatedReferences.length > 0 && <div><dt>{t("journey.referencesLabel")}</dt><dd className="italic">{nomesLista(editorial.relatedReferences.map(naLingua))}</dd></div>}
           </dl>
           <p className="chapter-connection">{editorial.previousConnection}</p>
           <p className="chapter-connection">{editorial.nextConnection}</p>

@@ -174,7 +174,8 @@
     "pdfPreparing": "Preparando el PDF…",
     "pdfReady": "PDF listo",
     "pdfSaved": "El archivo se ha descargado.",
-    "pdfFailed": "No se pudo crear el PDF. Abrimos la impresión del navegador en su lugar."
+    "pdfFailed": "No se pudo crear el PDF. Abrimos la impresión del navegador en su lugar.",
+    "semNotas": "Aún no hay notas de las etapas anteriores esta semana. Los versículos y estudios que hagas en la Biblia y en la Radiografía del Versículo aparecerán aquí automáticamente."
   },
   "esbocos": {
     "description": "Administra todos tus esquemas guardados. Edita, comparte o elimina según sea necesario.",
