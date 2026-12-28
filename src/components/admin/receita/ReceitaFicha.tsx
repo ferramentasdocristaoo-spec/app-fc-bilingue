@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Search } from "lucide-react";
-import { Vazio } from "../admin-ui";
-import { FichaCliente } from "./FichaCliente";
+import { Esqueleto, Vazio } from "../admin-ui";
 import type { Creds } from "./receita-dados";
+
+const FichaCliente = lazy(() => import("./FichaCliente").then((m) => ({ default: m.FichaCliente })));
 
 /**
  * Sub-opção "Ficha do cliente": busca por e-mail e mostra a ficha completa aqui mesmo.
@@ -22,7 +23,7 @@ export function FichaView({ creds, onUnauthorized, email }: { creds: Creds; onUn
         <button type="submit" className="adm-btn adm-rc-btn">Abrir ficha</button>
       </form>
       {aberto
-        ? <FichaCliente key={aberto} creds={creds} email={aberto} onUnauthorized={onUnauthorized} />
+        ? <Suspense fallback={<div className="adm-card"><Esqueleto linhas={8} label="Abrindo a ficha" /></div>}><FichaCliente key={aberto} creds={creds} email={aberto} onUnauthorized={onUnauthorized} /></Suspense>
         : <div className="adm-card"><Vazio titulo="Escolha uma pessoa" texto="Digite o e-mail acima ou toque no nome de alguém em Faturas, Mensalidades, Inadimplentes, Uso ou Assinantes." /></div>}
     </div>
   );

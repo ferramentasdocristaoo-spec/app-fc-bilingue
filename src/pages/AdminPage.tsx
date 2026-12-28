@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import i18n from "@/i18n";
 import { supabase } from "@/integrations/supabase/client";
@@ -23,10 +23,11 @@ import LibrarySection from "@/components/admin/LibrarySection";
 import JourneyEditorialSection from "@/components/admin/JourneyEditorialSection";
 import NotificationsSection from "@/components/admin/NotificationsSection";
 import EmailSection from "@/components/admin/EmailSection";
-import { FichaCliente } from "@/components/admin/receita/FichaCliente";
+// A ficha completa vem em pedaço separado (só baixa quando o dono abre uma ficha).
+const FichaCliente = lazy(() => import("@/components/admin/receita/FichaCliente").then((m) => ({ default: m.FichaCliente })));
 import ReceitaSection from "@/components/admin/receita/ReceitaSection";
 import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
-import { SectionHead } from "@/components/admin/admin-ui";
+import { Esqueleto, SectionHead } from "@/components/admin/admin-ui";
 import { emailAdminDaSessao, lembrarAdmin } from "@/hooks/use-is-admin";
 import "@/components/admin/AdminShell.css";
 
@@ -368,7 +369,11 @@ const AdminPage = () => {
             {tab !== "dashboard" && !ehReceita(tab) && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
             {renderSection()}
           </div>
-          {ficha && <FichaCliente key={ficha.email} creds={creds} email={ficha.email} onUnauthorized={handleUnauthorized} onVoltar={fecharFicha} />}
+          {ficha && (
+            <Suspense fallback={<div className="adm-card"><Esqueleto linhas={8} label="Abrindo a ficha" /></div>}>
+              <FichaCliente key={ficha.email} creds={creds} email={ficha.email} onUnauthorized={handleUnauthorized} onVoltar={fecharFicha} />
+            </Suspense>
+          )}
         </main>
       </div>
 
