@@ -37,6 +37,7 @@ function rpc(nome, corpo) {
     case "admin_receita_faturas": return EX.faturas(corpo ?? {}, VAZIO);
     case "admin_receita_uso": return EX.uso(VAZIO);
     case "admin_receita_cliente": return EX.ficha(corpo?._email);
+    case "admin_receita_consumo": return EX.consumo(corpo?._email, process.env.ANTES === "1");
     default: return [];
   }
 }
@@ -88,7 +89,7 @@ const ABAS = [
   { id: "receita-mensalidades", nome: "3-mensalidades", espera: VAZIO ? "Ninguém nesta situação" : "Ana Exemplo" },
   { id: "receita-inadimplentes", nome: "4-inadimplentes", espera: VAZIO ? "Ninguém em atraso" : "Elisa Amostra" },
   { id: "receita-uso", nome: "5-uso", espera: VAZIO ? "Ainda não há assinantes pagando registrados" : "Oficina de Sermões" },
-  { id: "receita-cliente", nome: "6-ficha", espera: VAZIO ? "Escolha uma pessoa" : "Pagamentos e faturas", cliente: !VAZIO },
+  { id: "receita-cliente", nome: "6-ficha", espera: VAZIO ? "Escolha uma pessoa" : "O que mais usa", cliente: !VAZIO },
 ];
 
 // Selo "DADOS DE EXEMPLO" em todo print.
@@ -141,8 +142,11 @@ try {
         await page.locator(".adm-rc-sub").getByRole("button", { name: "Inadimplentes" }).click();
         await page.getByText("Elisa Amostra").first().click();
         await page.getByRole("heading", { name: "Elisa Amostra" }).waitFor();
-        assert.ok(page.url().endsWith("#receita-cliente"), "ficha abre pelo nome");
-        console.log("ok  barra → Receita → Inadimplentes → toque no nome → ficha");
+        await page.getByText("O que mais usa").waitFor();
+        await page.getByRole("button", { name: "Voltar para a lista" }).click();
+        await page.getByText("Elisa Amostra").first().waitFor();
+        assert.ok(page.url().endsWith("#receita-inadimplentes"), "voltar cai na mesma lista");
+        console.log("ok  barra → Receita → Inadimplentes → toque no nome → ficha → voltar para a lista");
       }
       if (tam === "computador" && tema === "claro" && !VAZIO) {
         await page.goto(`${BASE}/fc-control-panel#dashboard`);

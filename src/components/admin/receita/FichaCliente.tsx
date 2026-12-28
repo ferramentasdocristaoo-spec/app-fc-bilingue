@@ -12,6 +12,13 @@ import {
 import { dataBr, dinheiro, haQuanto, nomeForma, nomePlano, porMoeda, ROTULO_SITUACAO, ROTULO_STATUS, ROTULO_TIPO, TOM_SITUACAO, TOM_STATUS } from "./receita-util";
 import { buscarEnvioDeAcesso, reenviarAcesso } from "./receita-email";
 
+/** "Brasil · mensal" → "plano mensal" (o idioma/país já aparece antes). */
+const planoCurto = (n: string) => { const x = n.replace(/^(Brasil|Internacional) · /, ""); return x === n ? n : `plano ${x}`; };
+/** 08/01/27: cabe no cartão do celular sem quebrar. */
+const dataCurta = (d: string) => { const x = dataBr(d); return x.length === 10 ? `${x.slice(0, 6)}${x.slice(8)}` : x; };
+/** Custo de IA é de centavos de dólar: abaixo de 1 centavo mostra 4 casas (nunca "US$ 0,00" quando houve gasto). */
+const usd = (v: number) => (v > 0 && v < 0.01 ? `US$ ${v.toFixed(4).replace(".", ",")}` : dinheiro(v, "USD"));
+
 type Aba = "consumo" | "faturas" | "tempo" | "dados";
 const ABAS: [Aba, string][] = [["consumo", "Consumo"], ["faturas", "Faturas"], ["tempo", "Linha do tempo"], ["dados", "Dados"]];
 
@@ -102,7 +109,7 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
           <h1 id="rc-ficha-nome" ref={titulo} tabIndex={-1}>{nome || ficha.email}</h1>
           <p>
             <span aria-label={`Idioma: ${idioma.nome}`}>{idioma.bandeira} {idioma.nome}</span>
-            {a?.plano && <> · {nomePlano(a.plano, a.ultimo_periodo)}</>}
+            {a?.plano && <> · {planoCurto(nomePlano(a.plano, a.ultimo_periodo))}</>}
             {forma && <> · {nomeForma(forma)}</>}
             {desde && <> · cliente desde {dataBr(desde)}</>}
           </p>
@@ -120,7 +127,7 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
         </div>
         <div className="adm-card adm-rc-fi-num">
           <span className="adm-kpi-label">Próxima cobrança</span>
-          <b>{proxima ? dataBr(proxima) : "—"}</b>
+          <b>{proxima ? dataCurta(proxima) : "—"}</b>
           <span className="adm-kpi-hint">{proxima && a?.ultimo_valor != null ? `${dinheiro(a.ultimo_valor, a.ultima_moeda)}${a.ultima_forma ? ` no ${nomeForma(a.ultima_forma).toLowerCase()}` : ""}` : a?.situacao === "cancelado" ? "Cancelou: não renova" : "Sem cobrança prevista"}</span>
         </div>
         <div className="adm-card adm-rc-fi-num">
@@ -294,8 +301,8 @@ function AbaConsumo({ consumo, falha, ficha }: { consumo: Consumo | null; falha:
         <div className="adm-rc-fi-h"><h2>Quanto custa para você</h2><Pill tom="">estimativa</Pill></div>
         <dl className="adm-rc-fatos">
           <div><dt>Pagou nos últimos 30 dias</dt><dd>{pagos30.length ? pagos30.map((x) => dinheiro(x.valor, x.moeda)).join(" · ") : "nada"}</dd></div>
-          <div><dt>Inteligência artificial (30 dias)</dt><dd>{desde ? `${dinheiro(ia30.usd, "USD")} · ${fmt(ia30.geracoes)} ${ia30.geracoes === 1 ? "geração" : "gerações"}` : "—"}</dd></div>
-          <div><dt>Inteligência artificial (desde o início)</dt><dd>{desde ? `${dinheiro(iaTudo.usd, "USD")} · ${fmt(iaTudo.geracoes)} ${iaTudo.geracoes === 1 ? "geração" : "gerações"}` : "—"}</dd></div>
+          <div><dt>Inteligência artificial (30 dias)</dt><dd>{desde ? `${usd(ia30.usd)} · ${fmt(ia30.geracoes)} ${ia30.geracoes === 1 ? "geração" : "gerações"}` : "—"}</dd></div>
+          <div><dt>Inteligência artificial (desde o início)</dt><dd>{desde ? `${usd(iaTudo.usd)} · ${fmt(iaTudo.geracoes)} ${iaTudo.geracoes === 1 ? "geração" : "gerações"}` : "—"}</dd></div>
         </dl>
         <p className="adm-rc-fonte">Estimativa: cada esboço, Raio-X, devocional, garimpo ou nome gerado na hora × o custo médio da tabela de custos (em dólar). O que veio pronto do cache não custa e não entra.{contando ? ` ${contando[0].toUpperCase()}${contando.slice(1)}.` : ""}</p>
       </section>
