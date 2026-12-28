@@ -47,7 +47,7 @@ const Busca = ({ valor, onChange, rotulo }: { valor: string; onChange: (v: strin
 );
 
 const Pessoa = ({ a, onAbrir }: { a: { email: string; nome: string | null }; onAbrir: () => void }) => (
-  <button type="button" className="adm-rc-pessoa" onClick={onAbrir}>
+  <button type="button" className="adm-rc-pessoa" onClick={onAbrir} aria-label={`Abrir a ficha de ${a.nome || a.email}`}>
     <b>{a.nome || a.email}</b>{a.nome && <small>{a.email}</small>}
   </button>
 );

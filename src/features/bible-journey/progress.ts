@@ -1,4 +1,5 @@
 import type { JourneyProgressRepository, JourneyProgressState } from "./types";
+import { registrarUso, registrarUmaVez } from "@/lib/uso";
 
 const STORAGE_KEY = "fc-bible-journey-progress-v1";
 const emptyState = (): JourneyProgressState => ({ version: 1, chapters: {} });
@@ -21,13 +22,18 @@ export const journeyProgressRepository: JourneyProgressRepository = {
   },
   setCompleted(bookSlug, chapter, completed) {
     const state = read(); const key = keyFor(bookSlug, chapter);
+    const jaEstava = Boolean(state.chapters[key]?.completed);
     state.chapters[key] = { ...state.chapters[key], completed, completedAt: completed ? new Date().toISOString() : undefined };
     write(state);
+    // Capítulo em que a pessoa está pode ir (livro:capítulo); nada do conteúdo.
+    if (completed && !jaEstava) registrarUso("capitulo_concluido", { detalhe: `${bookSlug}:${chapter}` });
   },
   saveNote(bookSlug, chapter, note) {
     const state = read(); const key = keyFor(bookSlug, chapter);
     state.chapters[key] = { ...state.chapters[key], note };
     write(state);
+    // A anotação é salva a cada tecla: conta no máximo 1 por capítulo a cada 30 min. O texto nunca sai do aparelho.
+    if (note.trim()) registrarUmaVez(`nota:${key}`, "anotacao_salva", 30 * 60_000);
   },
 };
 

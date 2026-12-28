@@ -118,3 +118,37 @@ export function ficha(emailPedido) {
     aparelhos_push: 1,
   };
 }
+
+/**
+ * Consumo de EXEMPLO (etapa 2). Perfis pela situação da pessoa: usando, parou, nunca entrou.
+ * `antes` = true simula o banco antes da publicação (sem registro de ações: "contando desde" vazio).
+ */
+export function consumo(emailPedido, antes = false) {
+  const a = assinantes().find((x) => x.email === emailPedido) ?? assinantes()[3];
+  const hoje = dia(0);
+  const nunca = !a.ultimo_uso || !a.usou_depois_da_compra;
+  const parou = !nunca && (Date.now() - Date.parse(a.ultimo_uso)) / DIA >= 7;
+  const ativos = nunca ? [] : parou ? [12, 15, 16, 22] : [0, 1, 2, 3, 5, 6, 8, 9, 12, 13, 14, 19, 20, 26];
+  const dias = Array.from({ length: 30 }, (_, k) => ({ dia: dia(k - 29), n: ativos.includes(29 - k) ? 1 + ((29 - k) * 7) % 9 : 0 }));
+  const f = (acao, total, d30, ia, ia30, p, u) => ({ acao, total, d30, ia_geradas: ia, ia_geradas_30: ia30, primeira: iso(p), ultima: iso(u) });
+  const feitos = antes || nunca ? [] : parou
+    ? [f("devocional_gerado", 3, 2, 1, 1, 24, 12), f("versiculo_analisado", 1, 1, 1, 1, 16, 16)]
+    : [f("esboco_montado", 9, 6, 7, 5, 26, 1), f("esboco_salvo", 6, 4, 0, 0, 26, 1), f("pdf_gerado", 4, 3, 0, 0, 20, 2),
+       f("versiculo_analisado", 14, 11, 9, 7, 26, 0), f("devocional_gerado", 7, 7, 3, 3, 9, 0), f("capitulo_concluido", 5, 5, 0, 0, 14, 3),
+       f("anotacao_salva", 3, 3, 0, 0, 14, 3), f("mural_pedido", 1, 1, 0, 0, 8, 8), f("mural_orou", 3, 3, 0, 0, 8, 2)];
+  const ferr = nunca ? [] : parou
+    ? [{ ferramenta: "Devocional Diário", usos: 4 }, { ferramenta: "Raio-X de Versículo", usos: 2 }]
+    : [{ ferramenta: "Oficina de Sermões", usos: 23 }, { ferramenta: "Raio-X de Versículo", usos: 17 }, { ferramenta: "Devocional Diário", usos: 9 },
+       { ferramenta: "Bíblia", usos: 8 }, { ferramenta: "Mural de Oração", usos: 4 }];
+  return {
+    email: a.email, hoje, contando_desde: antes ? null : iso(27), aberturas_desde: iso(240), primeiro_acesso: nunca ? null : iso(27),
+    ferramentas: { "30": ferr, "90": ferr.map((x) => ({ ...x, usos: x.usos + 6 })), tudo: ferr.map((x) => ({ ...x, usos: x.usos + 15 })) },
+    feitos,
+    ultimo_capitulo: !antes && !nunca && !parou ? { capitulo: "genesis:5", em: iso(3) } : null,
+    dias, dias_ativos: ativos.map((d) => dia(-d)),
+    horas: nunca ? [] : parou ? [{ h: 7, n: 3 }, { h: 8, n: 2 }] : [{ h: 6, n: 4 }, { h: 20, n: 9 }, { h: 21, n: 14 }, { h: 22, n: 6 }],
+    sessoes: antes || nunca ? { d30: 0, seg_30: 0, total: 0 } : parou ? { d30: 4, seg_30: 720, total: 4 } : { d30: 18, seg_30: 7800, total: 21 },
+    aparelhos: antes || nunca ? [] : [{ aparelho: "celular", sistema: parou ? "android" : "iphone", instalado: !parou, sessoes: parou ? 4 : 17, ultima: iso(parou ? 12 : 0) },
+      ...(parou ? [] : [{ aparelho: "computador", sistema: "windows", instalado: false, sessoes: 4, ultima: iso(6) }])],
+  };
+}

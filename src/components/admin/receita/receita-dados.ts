@@ -1,6 +1,7 @@
 // Leitura do setor Receita pelas RPCs admin_receita_* (só leitura; o servidor confere a sessão de admin).
 import { supabase } from "@/integrations/supabase/client";
 import type { Assinante, Cobranca, Resumo } from "./receita-util";
+import type { Consumo } from "./receita-consumo";
 
 export type Creds = { _admin_email: string; _admin_password: string };
 export type Falha = "acesso" | "sem_sql" | "rede";
@@ -65,3 +66,6 @@ export const textoDaFalha = (f: Falha) =>
   f === "acesso" ? "A sessão de admin expirou. Entre de novo."
     : f === "sem_sql" ? "O banco ainda não tem o setor Receita (falta rodar o SQL de 27/12). Nada foi perdido."
       : "Sem conexão com o servidor agora. Tente de novo daqui a pouco.";
+
+/** Consumo da pessoa (etapa 2, migração 20261228010000). Sem o SQL: ErroReceita("sem_sql") e a ficha segue sem a aba. */
+export const lerConsumo = (c: Creds, email: string) => chamar<Consumo>("admin_receita_consumo", { ...c, _email: email });

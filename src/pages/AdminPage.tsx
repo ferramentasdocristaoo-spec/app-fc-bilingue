@@ -23,6 +23,7 @@ import LibrarySection from "@/components/admin/LibrarySection";
 import JourneyEditorialSection from "@/components/admin/JourneyEditorialSection";
 import NotificationsSection from "@/components/admin/NotificationsSection";
 import EmailSection from "@/components/admin/EmailSection";
+import { FichaCliente } from "@/components/admin/receita/FichaCliente";
 import ReceitaSection from "@/components/admin/receita/ReceitaSection";
 import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
 import { SectionHead } from "@/components/admin/admin-ui";
@@ -88,6 +89,8 @@ const AdminPage = () => {
   const [tab, setTabState] = useState<Tab>(tabDaUrl);
   const [buscarAssinante, setBuscarAssinante] = useState(0);
   const [clienteEmail, setClienteEmail] = useState(() => { try { return sessionStorage.getItem(SS_CLIENTE) ?? ""; } catch { return ""; } });
+  // Ficha do cliente em tela cheia por cima da lista (a lista fica montada e escondida: volta na mesma posição e filtro).
+  const [ficha, setFicha] = useState<{ email: string; rolagem: number } | null>(null);
   const [maisOpen, setMaisOpen] = useState(false);
   const maisBtnRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -99,6 +102,7 @@ const AdminPage = () => {
 
   const ir = useCallback((id: Tab, opts?: { buscar?: boolean }) => {
     setTabState(id);
+    setFicha(null);
     setMaisOpen(false);
     // Só o atalho "Buscar assinante" põe o cursor na busca (abrir a aba pela barra não abre o teclado).
     setBuscarAssinante((n) => (opts?.buscar ? n + 1 : 0));
@@ -289,14 +293,20 @@ const AdminPage = () => {
   const abrirCliente = (email: string) => {
     setClienteEmail(email);
     try { sessionStorage.setItem(SS_CLIENTE, email); } catch { /* sem armazenamento: só nesta tela */ }
-    ir("receita-cliente");
+    setFicha({ email, rolagem: window.scrollY });
+    window.scrollTo(0, 0);
+  };
+  const fecharFicha = () => {
+    const rolagem = ficha?.rolagem ?? 0;
+    setFicha(null);
+    requestAnimationFrame(() => window.scrollTo(0, rolagem));
   };
 
   const renderSection = () => {
     switch (tab) {
       case "dashboard": return <DashboardSection creds={creds} onIr={ir} />;
       case "analytics": return <AnalyticsSection creds={creds} />;
-      case "users": return <UsersSection creds={creds} onUnauthorized={handleUnauthorized} focarBusca={buscarAssinante} />;
+      case "users": return <UsersSection creds={creds} onUnauthorized={handleUnauthorized} focarBusca={buscarAssinante} abrirCliente={sessaoEmail ? abrirCliente : undefined} />;
       case "livraria": return <LibrarySection creds={creds} onUnauthorized={handleUnauthorized} />;
       case "jornada": return <JourneyEditorialSection credentials={creds} />;
       case "notificacoes": return <NotificationsSection creds={creds} onUnauthorized={handleUnauthorized} />;
@@ -354,8 +364,11 @@ const AdminPage = () => {
 
         <main className="adm-main" id="adm-conteudo">
           <img className="adm-wm" src={logo} alt="" aria-hidden="true" />
-          {tab !== "dashboard" && !ehReceita(tab) && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
-          {renderSection()}
+          <div hidden={ficha !== null}>
+            {tab !== "dashboard" && !ehReceita(tab) && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
+            {renderSection()}
+          </div>
+          {ficha && <FichaCliente key={ficha.email} creds={creds} email={ficha.email} onUnauthorized={handleUnauthorized} onVoltar={fecharFicha} />}
         </main>
       </div>
 

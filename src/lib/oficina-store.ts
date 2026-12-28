@@ -4,6 +4,7 @@
  */
 
 import { partesParaTexto, resultadoParaPartes, textoParaPartes, type Parte } from "@/lib/sermon-parts";
+import { registrarUso } from "@/lib/uso";
 
 export const PROGRESS_KEY = "fc-oficina-atual";
 export const SERMOES_KEY = "fc-sermoes";
@@ -90,6 +91,7 @@ export function salvarSermao(sermao: Omit<Sermao, "data" | "atualizadoEm">, orig
   if (idx >= 0) lista[idx] = { ...limpo, data: lista[idx].data, atualizadoEm: agora };
   else lista.push({ ...limpo, data: agora, atualizadoEm: agora });
   localStorage.setItem(SERMOES_KEY, JSON.stringify(lista));
+  if (idx < 0) registrarUso("esboco_salvo"); // só a contagem; o esboço fica no aparelho
   return lista;
 }
 

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import { acompanharSessao } from "@/lib/uso";
 
 const TOOL_NAMES: Record<string, string> = {
   "/": "Início",
@@ -20,6 +21,12 @@ const TOOL_NAMES: Record<string, string> = {
 export const usePageTracking = () => {
   const { pathname } = useLocation();
   const { email } = useAuth();
+
+  // Sessão: início, tipo de aparelho e tempo aproximado com o app na tela (ver src/lib/uso.ts).
+  useEffect(() => {
+    if (!email) return;
+    return acompanharSessao();
+  }, [email]);
 
   useEffect(() => {
     if (!email) return;

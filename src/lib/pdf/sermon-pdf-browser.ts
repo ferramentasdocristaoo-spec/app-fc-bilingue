@@ -15,6 +15,7 @@ import { appLogo } from "@/lib/branding";
 import { sermonFileName } from "@/lib/sermon-export";
 import type { DadosPdf, FontesPdf } from "./sermon-pdf";
 import { TEMA_PDF_PADRAO, type TemaPdfId } from "./pdf-temas";
+import { registrarUso } from "@/lib/uso";
 
 const FONTES: Record<keyof FontesPdf, string> = {
   texto: serifUrl,
@@ -160,5 +161,6 @@ export async function entregarPdf(bytes: Uint8Array, titulo: string): Promise<En
 
 export async function baixarSermaoPdf(dados: DadosPdf): Promise<EntregaPdf> {
   const bytes = await gerarPdfNoNavegador(dados);
+  registrarUso("pdf_gerado");
   return entregarPdf(bytes, dados.titulo || dados.rotulos.appName);
 }

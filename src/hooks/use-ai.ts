@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
+import { ACAO_DA_IA, registrarUso } from "@/lib/uso";
 
 type AiAction = "gerar-esboco" | "raio-x" | "devocional" | "garimpo" | "nomes";
 
@@ -24,6 +25,9 @@ export function useAi() {
         return null;
       }
 
+      // Só QUE foi gerado (e se a IA gerou na hora ou veio do cache), nunca o pedido nem a resposta.
+      const acaoUso = ACAO_DA_IA[action];
+      if (acaoUso) registrarUso(acaoUso, { iaGerada: data.cacheHit !== true });
       return data.result;
     } catch {
       setFailed(true);

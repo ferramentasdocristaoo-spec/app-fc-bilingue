@@ -11,6 +11,7 @@ import { uploadPrayerImage } from "@/lib/content-api";
 // Mural lista só os pedidos mais recentes (antes baixava a tabela inteira a cada visita).
 const MURAL_PAGE_SIZE = 100;
 import { toast } from "sonner";
+import { registrarUso } from "@/lib/uso";
 
 interface Pedido {
   id: string;
@@ -111,6 +112,7 @@ const MuralPage = () => {
       console.error(error);
     } else {
       toast.success(t("mural.sent"));
+      registrarUso("mural_pedido"); // só que fez um pedido; o texto do pedido não vai
       setNome(""); setPedido(""); setCategoria(""); removeImage(); setFormAberto(false); fetchPedidos();
     }
     setLoading(false);
@@ -125,6 +127,7 @@ const MuralPage = () => {
       : null;
     if (error) { toast.error(t("common.error")); return; }
     setPedidos((prev) => prev.map((p) => (p.id === id ? { ...p, amens: p.amens + 1 } : p)));
+    registrarUso("mural_orou");
     const novos = new Set(orados).add(id);
     setOrados(novos);
     try { localStorage.setItem("fc-mural-orados", JSON.stringify([...novos])); } catch { /* armazenamento indisponível */ }

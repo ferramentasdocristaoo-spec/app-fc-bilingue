@@ -13,6 +13,8 @@ import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
 const creds = { _admin_email: "dono@exemplo.com", _admin_password: "" };
 let vazio = false;
 let semSql = false;
+let semConsumo = false;
+let antes = false;
 
 function responder() {
   rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) => {
@@ -23,6 +25,7 @@ function responder() {
       case "admin_receita_faturas": return { data: EX.faturas(args, vazio), error: null };
       case "admin_receita_uso": return { data: EX.uso(vazio), error: null };
       case "admin_receita_cliente": return { data: EX.ficha(args._email), error: null };
+      case "admin_receita_consumo": return semConsumo ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: EX.consumo(args._email, antes), error: null };
       default: return { data: null, error: { message: "?" } };
     }
   });
@@ -32,7 +35,7 @@ const abrir = (sub: SubReceita, extra: Partial<{ sessao: boolean; abrirCliente: 
   render(<ReceitaSection creds={creds} sessao={extra.sessao ?? true} sub={sub} onIr={extra.onIr ?? vi.fn()} onUnauthorized={vi.fn()} clienteEmail={extra.clienteEmail ?? ""} abrirCliente={extra.abrirCliente ?? vi.fn()} />);
 
 describe("setor Receita do Admin", () => {
-  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; responder(); });
+  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; semConsumo = false; antes = false; responder(); window.scrollTo = vi.fn(); });
 
   it("Resumo: responde 'está tudo em dia?' antes do detalhe e mostra cada moeda separada", async () => {
     const onIr = vi.fn();
@@ -102,10 +105,33 @@ describe("setor Receita do Admin", () => {
     expect(await screen.findByText("Oficina de Sermões")).toBeInTheDocument();
   });
 
-  it("Ficha do cliente: pagamentos, uso e e-mails", async () => {
+  it("Ficha do cliente: frase da saúde, números, Consumo primeiro, depois Faturas, Linha do tempo e Dados", async () => {
     abrir("receita-cliente", { clienteEmail: "daniel.teste@exemplo.com" });
     expect(await screen.findByRole("heading", { name: "Daniel Teste" })).toBeInTheDocument();
-    expect(screen.getByText("Pagamentos e faturas")).toBeInTheDocument();
-    expect(screen.getByText("Pagamento atrasado")).toBeInTheDocument();
+    expect(screen.getByText("Já pagou")).toBeInTheDocument();
+    expect(screen.getByText("Próxima cobrança")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Consumo" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("O que mais usa")).toBeInTheDocument();
+    expect(screen.getByText("Dias em que entrou")).toBeInTheDocument();
+    expect(screen.getByText("estimativa")).toBeInTheDocument();
+    expect(screen.getByText(/^contando desde \d{2}\/\d{2}$/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Faturas" }));
+    expect(screen.getAllByText(/Mensalidade atrasada/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("tab", { name: "Linha do tempo" }));
+    expect(screen.getByText("E-mail de pagamento atrasado")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Dados" }));
+    expect(screen.getByText("daniel.teste@exemplo.com")).toBeInTheDocument();
+  });
+
+  it("Ficha antes da publicação: nunca mostra zero enganoso; sem o SQL da etapa 2, o resto da ficha funciona", async () => {
+    antes = true;
+    const r = abrir("receita-cliente", { clienteEmail: "daniel.teste@exemplo.com" });
+    expect(await screen.findByText(/começa quando o app novo for publicado/)).toBeInTheDocument();
+    r.unmount();
+    semConsumo = true;
+    abrir("receita-cliente", { clienteEmail: "daniel.teste@exemplo.com" });
+    expect(await screen.findByText("Consumo ainda não publicado")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Faturas" }));
+    expect(screen.getAllByText(/Mensalidade atrasada/).length).toBeGreaterThan(0);
   });
 });

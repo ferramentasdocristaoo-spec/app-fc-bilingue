@@ -18,9 +18,11 @@ interface Props {
   onUnauthorized: () => void;
   /** Muda de valor quando o atalho "Buscar assinante" do Início é tocado: põe o cursor na busca. */
   focarBusca?: number;
+  /** Com a sessão de admin: tocar no e-mail abre a ficha completa do cliente (Receita). */
+  abrirCliente?: (email: string) => void;
 }
 
-const UsersSection = ({ creds, onUnauthorized, focarBusca = 0 }: Props) => {
+const UsersSection = ({ creds, onUnauthorized, focarBusca = 0, abrirCliente }: Props) => {
   const buscaRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (focarBusca) buscaRef.current?.focus(); }, [focarBusca]);
   const [rows, setRows] = useState<Row[]>([]);
@@ -168,7 +170,9 @@ const UsersSection = ({ creds, onUnauthorized, focarBusca = 0 }: Props) => {
                 const expired = r.expires_at && new Date(r.expires_at) < new Date();
                 return (
                   <TableRow key={r.id}>
-                    <TableCell className="adm-td-main font-medium break-all">{r.email}</TableCell>
+                    <TableCell className="adm-td-main font-medium break-all">{abrirCliente
+                      ? <button type="button" className="adm-rc-pessoa" onClick={() => abrirCliente(r.email)} aria-label={`Abrir a ficha de ${r.email}`}><b>{r.email}</b></button>
+                      : r.email}</TableCell>
                     <TableCell className="adm-td-full">
                       {r.bloqueado ? (
                         <span className="adm-pill adm-pill-bad">Bloqueado</span>
