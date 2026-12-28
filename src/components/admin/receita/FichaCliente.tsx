@@ -19,6 +19,8 @@ const dataCurta = (d: string) => { const x = dataBr(d); return x.length === 10 ?
 /** Custo de IA é de centavos de dólar: abaixo de 1 centavo mostra 4 casas (nunca "US$ 0,00" quando houve gasto). */
 const usd = (v: number) => (v > 0 && v < 0.01 ? `US$ ${v.toFixed(4).replace(".", ",")}` : dinheiro(v, "USD"));
 
+const novaChave = () => { try { return crypto.randomUUID(); } catch { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; } };
+
 type Aba = "consumo" | "faturas" | "tempo" | "dados";
 const ABAS: [Aba, string][] = [["consumo", "Consumo"], ["faturas", "Faturas"], ["tempo", "Linha do tempo"], ["dados", "Dados"]];
 
@@ -95,7 +97,7 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
   const ultimaPaga = pagas[0] ?? null;
   const forma = a?.ultima_forma ?? ultimaPaga?.forma ?? ficha.cobrancas[0]?.forma ?? null;
   const desde = a?.primeira_paga_em ?? a?.desde ?? null;
-  const msg = mensagemPronta(a, saude.tipo, nome, telefone);
+  const msg = mensagemPronta(a, saude.tipo, nome, telefone, ficha.cobrancas);
   const linkPagar = linkDePagamento(a);
   const proxima = a && a.expires_at && ["em_dia", "vence_logo"].includes(a.situacao) ? a.expires_at : null;
   const sessoesMes = consumo?.sessoes.d30 ?? 0;
@@ -144,7 +146,7 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
 
       <AcoesFicha email={ficha.email} msg={msg} linkPagar={linkPagar} creds={creds} onUnauthorized={onUnauthorized} />
 
-      <div className="adm-rc-abas" role="tablist" aria-label="Partes da ficha">
+      <div className="adm-rc-abas overflow-x-auto" role="tablist" aria-label="Partes da ficha">
         {ABAS.map(([id, rotulo]) => (
           <button key={id} type="button" role="tab" id={`rc-aba-${id}`} aria-controls={`rc-painel-${id}`} aria-selected={aba === id} className="adm-chip" onClick={() => setAba(id)}>{rotulo}</button>
         ))}
@@ -170,7 +172,8 @@ function AcoesFicha({ email, msg, linkPagar, creds, onUnauthorized }: {
   const [confirmar, setConfirmar] = useState<{ id: number; quando: string } | null>(null);
   const [procurando, setProcurando] = useState(false);
   const [enviando, setEnviando] = useState(false);
-  const chave = useRef(crypto.randomUUID());
+  const chave = useRef<string>("");
+  if (!chave.current) chave.current = novaChave();
 
   const pedirReenvio = async () => {
     setProcurando(true);
@@ -187,7 +190,7 @@ function AcoesFicha({ email, msg, linkPagar, creds, onUnauthorized }: {
     const r = await reenviarAcesso(creds, confirmar.id, chave.current);
     setEnviando(false);
     if (r.erro === "nao_autorizado") { onUnauthorized(); return; }
-    chave.current = crypto.randomUUID();
+    chave.current = novaChave();
     setConfirmar(null);
     if (r.ok) toast.success("E-mail de acesso reenviado."); else toast.error(r.mensagem);
   };
@@ -276,7 +279,7 @@ function AbaConsumo({ consumo, falha, ficha }: { consumo: Consumo | null; falha:
               return <li key={k} className={f ? "" : "adm-rc-zero"}><span>{r.nome}</span><b>{fmt(f?.total ?? 0)}</b>{extra && <small>{extra}</small>}</li>;
             })}</ul>
           )}
-          <p className="adm-rc-fonte">Só a quantidade e a data. O conteúdo (tema, anotação, pedido de oração, versículo) nunca é guardado.</p>
+          <p className="adm-rc-fonte">Só a quantidade e a data. O conteúdo (tema, anotação, pedido de oração, versículo) nunca é guardado.{consumo.via_aparelho ? " Informado pelo aparelho da pessoa (o login só por e-mail não tem como provar quem enviou): use como sinal, não como prova." : ""}</p>
         </section>
       </div>
 

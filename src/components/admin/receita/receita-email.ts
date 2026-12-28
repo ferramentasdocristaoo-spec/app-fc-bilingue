@@ -34,7 +34,7 @@ const msg = (e: string) => MENSAGEM[e] ?? "Não deu certo. Tente de novo.";
 
 /** Último e-mail de acesso (boas-vindas) da pessoa, para reenviar. */
 export async function buscarEnvioDeAcesso(creds: Creds, email: string): Promise<{ envio: { id: number; criado_em: string } | null; erro: string; mensagem: string }> {
-  const r = await chamar({ acao: "historico", creds, busca: email });
+  const r = await chamar({ acao: "historico", creds, busca: email, tipo: "venda" });
   if (!r.ok) return { envio: null, erro: r.erro, mensagem: msg(r.erro) };
   const lista = ((r.data?.envios as { id: number; criado_em: string; tipo: string; para: string }[] | undefined) ?? [])
     .filter((e) => e.tipo === "boas_vindas" && e.para?.toLowerCase() === email.toLowerCase())
@@ -44,7 +44,8 @@ export async function buscarEnvioDeAcesso(creds: Creds, email: string): Promise<
 
 export async function reenviarAcesso(creds: Creds, id: number, chave: string): Promise<{ ok: boolean; erro: string; mensagem: string }> {
   const r = await chamar({ acao: "reenviar", creds, id, chave, obs: "Reenvio pela ficha do cliente (Receita)" });
-  // Ficou na fila (ex.: limite do dia) também conta como pedido feito.
-  if (!r.ok && r.data && (r.data as { id?: number }).id) return { ok: true, erro: "", mensagem: "" };
+  // Ficou na fila (ex.: limite do dia) também conta como pedido feito; falhou/devolvido não.
+  const st = String((r.data as { status?: string } | null)?.status ?? "");
+  if (!r.ok && (r.data as { id?: number } | null)?.id && ["na_fila", "enviando", "enviado", "entregue"].includes(st)) return { ok: true, erro: "", mensagem: "" };
   return { ok: r.ok, erro: r.erro, mensagem: r.ok ? "" : msg(r.erro) };
 }

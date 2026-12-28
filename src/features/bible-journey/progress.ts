@@ -1,5 +1,5 @@
 import type { JourneyProgressRepository, JourneyProgressState } from "./types";
-import { registrarUso, registrarUmaVez } from "@/lib/uso";
+import { registrarUmaVez } from "@/lib/uso";
 
 const STORAGE_KEY = "fc-bible-journey-progress-v1";
 const emptyState = (): JourneyProgressState => ({ version: 1, chapters: {} });
@@ -26,7 +26,8 @@ export const journeyProgressRepository: JourneyProgressRepository = {
     state.chapters[key] = { ...state.chapters[key], completed, completedAt: completed ? new Date().toISOString() : undefined };
     write(state);
     // Capítulo em que a pessoa está pode ir (livro:capítulo); nada do conteúdo.
-    if (completed && !jaEstava) registrarUso("capitulo_concluido", { detalhe: `${bookSlug}:${chapter}` });
+    // Desmarcar e marcar de novo não conta outra vez (1 por capítulo a cada 24 h).
+    if (completed && !jaEstava) registrarUmaVez(`cap:${key}`, "capitulo_concluido", 24 * 3_600_000, { detalhe: `${bookSlug}:${chapter}` });
   },
   saveNote(bookSlug, chapter, note) {
     const state = read(); const key = keyFor(bookSlug, chapter);

@@ -11,8 +11,11 @@
 --     capítulo da Jornada concluído, no formato livro:capítulo (ex.: genesis:5); qualquer outra coisa vira NULL.
 --  2) registrar_uso(_email, _eventos): o app grava por aqui (anon/authenticated). O e-mail vem da SESSÃO
 --     (JWT) quando existe; sem sessão (login antigo só por e-mail) usa o informado, mas só se ele tiver
---     acesso liberado. Limite: 20 por chamada, 120 por 10 min e 600 por dia por e-mail. Nunca dá erro
---     para o app (dado ruim é ignorado).
+--     acesso liberado e dentro da validade. Limite: 20 por chamada, 120 por 10 min e 600 por dia por e-mail
+--     (com trava por pessoa). Nunca dá erro para o app (dado ruim é ignorado). Prazo de guarda: 13 meses.
+--     LIMITE CONHECIDO: sem sessão (login antigo só por e-mail) não dá para provar que é a própria pessoa;
+--     quem souber o e-mail de um cliente pode inventar uso para ele (nunca acesso nem dinheiro). A ficha marca
+--     isso como "registrado pelo aparelho". Resolve de vez quando o login passar a ter sessão (magic link/senha).
 --  3) admin_receita_consumo(...): leitura para a ficha do cliente (SÓ pela sessão de admin, is_session_admin, como as outras admin_receita_*).
 --  4) Gatilhos: apagar o cadastro (limpeza de 30 dias ou exclusão da conta) apaga o uso junto;
 --     trocar o e-mail leva o uso junto.
@@ -72,8 +75,16 @@ BEGIN
   ELSE v_email := lower(btrim(coalesce(_email, ''))); v_via := 'app'; END IF;
   IF v_email = '' OR length(v_email) > 254 OR v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' THEN RETURN 0; END IF;
   IF _eventos IS NULL OR jsonb_typeof(_eventos) <> 'array' THEN RETURN 0; END IF;
-  -- Só quem tem acesso liberado (não bloqueado). Sem isso, qualquer um encheria a tabela com e-mails inventados.
-  IF NOT EXISTS (SELECT 1 FROM public.approved_emails a WHERE lower(a.email) = v_email AND NOT coalesce(a.bloqueado, false)) THEN RETURN 0; END IF;
+  -- Uma chamada por pessoa de cada vez: sem isso, chamadas simultâneas furariam os limites abaixo.
+  PERFORM pg_advisory_xact_lock(hashtext('uso:' || v_email));
+  -- Só quem tem acesso liberado, não bloqueado e dentro da validade. FOR SHARE: se a limpeza estiver apagando
+  -- o cadastro agora, espera; depois não acha mais e não grava (nada fica órfão).
+  PERFORM 1 FROM public.approved_emails a
+   WHERE lower(a.email) = v_email AND NOT coalesce(a.bloqueado, false) AND (a.expires_at IS NULL OR a.expires_at > now())
+   FOR SHARE;
+  IF NOT FOUND THEN RETURN 0; END IF;
+  -- Prazo de guarda: nada com mais de 13 meses fica (apaga só desta pessoa, de leve, a cada registro).
+  DELETE FROM public.uso_eventos WHERE email = v_email AND ocorreu_em < now() - interval '13 months';
 
   SELECT count(*) FILTER (WHERE u.ocorreu_em > now() - interval '1 day'),
          count(*) FILTER (WHERE u.ocorreu_em > now() - interval '10 minutes')
@@ -165,20 +176,21 @@ BEGIN
     'email', v_email,
     'hoje', v_hoje,
     'contando_desde', (SELECT min(ocorreu_em) FROM public.uso_eventos),
+    'via_aparelho', (SELECT count(*) FROM public.uso_eventos WHERE email = v_email AND via = 'app'),
     'aberturas_desde', (SELECT min(created_at) FROM public.usage_logs),
     'primeiro_acesso', (SELECT min(t) FROM (
-        SELECT min(created_at) t FROM public.usage_logs WHERE lower(email) = v_email
+        SELECT min(created_at) t FROM public.usage_logs WHERE email = v_email
         UNION ALL SELECT min(ocorreu_em) FROM public.uso_eventos WHERE email = v_email) x),
     -- Ferramentas abertas (usage_logs, que já existe há tempo): 30 dias, 90 dias e tudo.
     'ferramentas', jsonb_build_object(
       '30', coalesce((SELECT jsonb_agg(jsonb_build_object('ferramenta', tool, 'usos', n) ORDER BY n DESC, tool) FROM (
-              SELECT tool, count(*) n FROM public.usage_logs WHERE lower(email) = v_email AND created_at >= now() - interval '30 days'
+              SELECT tool, count(*) n FROM public.usage_logs WHERE email = v_email AND created_at >= now() - interval '30 days'
                GROUP BY tool ORDER BY n DESC LIMIT 12) t), '[]'::jsonb),
       '90', coalesce((SELECT jsonb_agg(jsonb_build_object('ferramenta', tool, 'usos', n) ORDER BY n DESC, tool) FROM (
-              SELECT tool, count(*) n FROM public.usage_logs WHERE lower(email) = v_email AND created_at >= now() - interval '90 days'
+              SELECT tool, count(*) n FROM public.usage_logs WHERE email = v_email AND created_at >= now() - interval '90 days'
                GROUP BY tool ORDER BY n DESC LIMIT 12) t), '[]'::jsonb),
       'tudo', coalesce((SELECT jsonb_agg(jsonb_build_object('ferramenta', tool, 'usos', n) ORDER BY n DESC, tool) FROM (
-              SELECT tool, count(*) n FROM public.usage_logs WHERE lower(email) = v_email
+              SELECT tool, count(*) n FROM public.usage_logs WHERE email = v_email
                GROUP BY tool ORDER BY n DESC LIMIT 12) t), '[]'::jsonb)),
     -- O que já fez (só quantidade e datas; nunca conteúdo).
     'feitos', coalesce((SELECT jsonb_agg(jsonb_build_object('acao', acao, 'total', n, 'd30', n30, 'ia_geradas', ia, 'ia_geradas_30', ia30,
@@ -194,14 +206,14 @@ BEGIN
         FROM generate_series(v_hoje - 29, v_hoje, interval '1 day') AS d(dia)
         LEFT JOIN (SELECT dia, count(*) n FROM (
                      SELECT (created_at AT TIME ZONE 'America/Sao_Paulo')::date dia FROM public.usage_logs
-                      WHERE lower(email) = v_email AND created_at >= now() - interval '31 days'
+                      WHERE email = v_email AND created_at >= now() - interval '31 days'
                      UNION ALL
                      SELECT (ocorreu_em AT TIME ZONE 'America/Sao_Paulo')::date FROM public.uso_eventos
                       WHERE email = v_email AND ocorreu_em >= now() - interval '31 days') a GROUP BY dia) s ON s.dia = d.dia::date), '[]'::jsonb),
     -- Dias com uso nos últimos 120 dias (a tela calcula os dias seguidos).
     'dias_ativos', coalesce((SELECT jsonb_agg(dia ORDER BY dia) FROM (
         SELECT DISTINCT (created_at AT TIME ZONE 'America/Sao_Paulo')::date dia FROM public.usage_logs
-         WHERE lower(email) = v_email AND created_at >= now() - interval '120 days'
+         WHERE email = v_email AND created_at >= now() - interval '120 days'
         UNION
         SELECT DISTINCT (ocorreu_em AT TIME ZONE 'America/Sao_Paulo')::date FROM public.uso_eventos
          WHERE email = v_email AND ocorreu_em >= now() - interval '120 days') t), '[]'::jsonb),
@@ -209,7 +221,7 @@ BEGIN
     'horas', coalesce((SELECT jsonb_agg(jsonb_build_object('h', h, 'n', n) ORDER BY h) FROM (
         SELECT h, count(*) n FROM (
           SELECT extract(hour FROM created_at AT TIME ZONE 'America/Sao_Paulo')::integer h FROM public.usage_logs
-           WHERE lower(email) = v_email AND created_at >= now() - interval '90 days'
+           WHERE email = v_email AND created_at >= now() - interval '90 days'
           UNION ALL
           SELECT extract(hour FROM ocorreu_em AT TIME ZONE 'America/Sao_Paulo')::integer FROM public.uso_eventos
            WHERE email = v_email AND ocorreu_em >= now() - interval '90 days') a GROUP BY h) t), '[]'::jsonb),

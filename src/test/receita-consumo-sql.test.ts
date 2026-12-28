@@ -198,3 +198,14 @@ describe("admin_receita_consumo (ficha)", () => {
     expect(c.primeiro_acesso).not.toBeNull();
   });
 });
+
+describe("revisão de segurança (28/12)", () => {
+  it("acesso vencido não grava; uso com mais de 13 meses some no próximo registro", async () => {
+    await db.exec("INSERT INTO public.approved_emails (email, expires_at) VALUES ('vencida@fc.test', now() - interval '1 day')");
+    expect(await registrar("vencida@fc.test", [{ acao: "pdf_gerado" }])).toBe(0);
+    await db.exec("INSERT INTO public.uso_eventos (email, acao, ocorreu_em) VALUES ('ana@fc.test', 'pdf_gerado', now() - interval '14 months')");
+    await registrar("ana@fc.test", [{ acao: "pdf_gerado" }]);
+    expect((await linhas("email = 'ana@fc.test'")).length).toBe(1);
+    await db.exec("DELETE FROM public.approved_emails WHERE email = 'vencida@fc.test'");
+  });
+});

@@ -101,6 +101,10 @@ describe("ações da ficha", () => {
     expect(m.texto).toContain("ainda não entrou");
     expect(m.link).toMatch(/^https:\/\/wa\.me\/5511988887777\?text=/);
     expect(mensagemPronta(base, "usando", null, null).link).toBeNull();
+    // Sem assinatura e sem moeda (pode ser estrangeiro): não põe 55, fica só o "copiar".
+    expect(mensagemPronta(null, "nao_pagou", "Joe", "2125551234").link).toBeNull();
+    expect(mensagemPronta(null, "nao_pagou", "Joe", "2125551234", [{ moeda: "USD" }]).link).toBeNull();
+    expect(mensagemPronta(null, "nao_pagou", "Ana", "11988887777", [{ moeda: "BRL" }]).link).toMatch(/wa\.me\/5511/);
   });
   it("link de pagamento só quando há fatura aberta ou atraso", () => {
     expect(linkDePagamento(base)).toBeNull();

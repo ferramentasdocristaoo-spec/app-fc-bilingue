@@ -88,18 +88,21 @@ export function registrarUso(acao: AcaoUso, extra: { detalhe?: string; iaGerada?
 
 const ultimaVez = new Map<string, number>();
 /** Registra no máximo uma vez por janela (ex.: anotação salva a cada tecla conta 1 por capítulo a cada 30 min). */
-export function registrarUmaVez(chave: string, acao: AcaoUso, janelaMs: number) {
+export function registrarUmaVez(chave: string, acao: AcaoUso, janelaMs: number, extra: { detalhe?: string } = {}) {
   const agora = Date.now();
-  if (agora - (ultimaVez.get(chave) ?? 0) < janelaMs) return;
-  ultimaVez.set(chave, agora);
-  registrarUso(acao);
+  const k = `${emailAtual() ?? ""}|${chave}`;
+  if (agora - (ultimaVez.get(k) ?? 0) < janelaMs) return;
+  ultimaVez.set(k, agora);
+  registrarUso(acao, extra);
 }
 
 // ---------------------------------------------------------------------------------------------------
 // Sessão: início, aparelho e duração aproximada (só o tempo com o app visível).
 // ---------------------------------------------------------------------------------------------------
 
-interface Sessao { id: string; inicio: number; visivelMs: number; ultimo: number }
+interface Sessao { id: string; email?: string; inicio: number; visivelMs: number; ultimo: number }
+/** Teto por trecho somado: o pulso é de 5 min; aba esquecida aberta ou computador que hibernou não vira horas. */
+const MAX_TRECHO_MS = 6 * 60_000;
 
 function lerSessao(): Sessao | null {
   try {
@@ -146,8 +149,9 @@ export function acompanharSessao(): () => void {
   let s = lerSessao();
   const abrir = () => {
     const agora = Date.now();
-    if (!s || agora - s.ultimo > FIM_DA_SESSAO_MS) {
-      s = { id: novoId(), inicio: agora, visivelMs: 0, ultimo: agora };
+    // Sessão nova: a primeira, depois de 30 min fora, ou outra conta no mesmo aparelho.
+    if (!s || agora - s.ultimo > FIM_DA_SESSAO_MS || s.email !== (emailAtual() ?? undefined)) {
+      s = { id: novoId(), email: emailAtual() ?? undefined, inicio: agora, visivelMs: 0, ultimo: agora };
       gravarSessao(s);
       enfileirar(eventoSessao(s), true);
     }
@@ -155,7 +159,7 @@ export function acompanharSessao(): () => void {
   const acumular = () => {
     if (!s || !visivelDesde) return;
     const agora = Date.now();
-    s.visivelMs += agora - visivelDesde;
+    s.visivelMs += Math.min(Math.max(0, agora - visivelDesde), MAX_TRECHO_MS);
     s.ultimo = agora;
     visivelDesde = document.visibilityState === "visible" ? agora : 0;
     gravarSessao(s);
@@ -171,9 +175,19 @@ export function acompanharSessao(): () => void {
     }
   };
   if (document.visibilityState === "visible") abrir();
-  const pulso = setInterval(() => { if (document.visibilityState === "visible" && s) { acumular(); enfileirar(eventoSessao(s)); } }, 5 * 60_000);
+  const pulso = setInterval(() => {
+    if (document.visibilityState !== "visible" || !s) return;
+    // Parado tempo demais (hibernou, aba esquecida): fecha essa e começa outra, em vez de somar.
+    if (Date.now() - s.ultimo > FIM_DA_SESSAO_MS) { s = null; visivelDesde = Date.now(); abrir(); return; }
+    acumular();
+    enfileirar(eventoSessao(s));
+  }, 5 * 60_000);
   document.addEventListener("visibilitychange", aoMudar);
-  return () => { clearInterval(pulso); document.removeEventListener("visibilitychange", aoMudar); acumular(); };
+  return () => {
+    clearInterval(pulso); document.removeEventListener("visibilitychange", aoMudar); acumular();
+    // Saiu da conta: a próxima pessoa no aparelho começa do zero.
+    if (!emailAtual()) { try { localStorage.removeItem(SESSAO_KEY); } catch { /* ignora */ } }
+  };
 }
 
 /** Só para testes. */

@@ -76,6 +76,26 @@ describe("registro mínimo de uso", () => {
 });
 
 describe("sessão e aparelho", () => {
+  it("aba esquecida/hibernou: não soma horas; outra conta no aparelho começa sessão nova", async () => {
+    const vis = { v: "visible" as DocumentVisibilityState };
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => vis.v });
+    const parar = acompanharSessao();
+    await vi.advanceTimersByTimeAsync(10);
+    const id = rpc.mock.calls[0][1]._eventos[0].sessao;
+    // Relógio salta 3 h sem pulso (sono): o próximo pulso fecha e abre outra, sem somar 3 h.
+    vi.setSystemTime(Date.now() + 3 * 3_600_000);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    const ult = rpc.mock.calls.at(-1)![1]._eventos.at(-1);
+    expect(ult.sessao).not.toBe(id);
+    expect(ult.duracao_seg).toBe(0);
+    parar();
+    localStorage.setItem("fc-sermon-auth-email", "outra.pessoa@exemplo.com");
+    const parar2 = acompanharSessao();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(rpc.mock.calls.at(-1)![1]._eventos.at(-1).sessao).not.toBe(ult.sessao);
+    parar2();
+  });
+
   it("tipo de aparelho e sistema (só a categoria)", () => {
     expect(descreverAparelho("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile", true, 390)).toEqual({ aparelho: "celular", sistema: "iphone" });
     expect(descreverAparelho("Mozilla/5.0 (Linux; Android 14; SM-S911B) Mobile Safari", true, 412)).toEqual({ aparelho: "celular", sistema: "android" });

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useMemo } from "react";
+import { registrarUso } from "@/lib/uso";
 import { PROGRESS_KEY, guardarTrabalhoAberto, partesDoTexto, pedirArmazenamentoPersistente, readProgress, salvarSermao, type EsbocoResult, type OficinaProgress } from "@/lib/oficina-store";
 import { partesParaTexto, resultadoParaPartes, textoParaPartes, type Parte } from "@/lib/sermon-parts";
 import { montarDadosPdf } from "@/lib/pdf/dados-pdf";
@@ -237,6 +238,8 @@ const OficinaPage = () => {
       },
       origemData,
     );
+    // Só QUE salvou (toque em Salvar, não o salvamento automático); o esboço fica no aparelho.
+    if (!origemData) registrarUso("esboco_salvo");
     void pedirArmazenamentoPersistente();
     limparOficina();
     toast({

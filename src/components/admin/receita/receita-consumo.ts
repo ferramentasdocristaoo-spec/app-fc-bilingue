@@ -4,7 +4,7 @@ import { costFor } from "../cost-map";
 import { dataBr, diasDesde, dinheiro, ehBrasil, ehInadimplente, linkParaPagar, linkWhatsapp, quantoDeve, textoCobranca, type Assinante, type Cobranca } from "./receita-util";
 
 export interface Consumo {
-  email: string; hoje: string; contando_desde: string | null; aberturas_desde: string | null; primeiro_acesso: string | null;
+  email: string; hoje: string; contando_desde: string | null; via_aparelho?: number; aberturas_desde: string | null; primeiro_acesso: string | null;
   ferramentas: Record<"30" | "90" | "tudo", { ferramenta: string; usos: number }[]>;
   feitos: { acao: string; total: number; d30: number; ia_geradas: number; ia_geradas_30: number; primeira: string; ultima: string }[];
   ultimo_capitulo: { capitulo: string; em: string } | null;
@@ -159,7 +159,7 @@ export function saudeDoCliente(a: Assinante | null, cobrancas: Cobranca[], agora
 }
 
 /** Mensagem pronta para o WhatsApp conforme a saúde (abre a conversa; nada é enviado sozinho). */
-export function mensagemPronta(a: Assinante | null, saude: Saude, nome: string | null, telefone: string | null): { texto: string; link: string | null } {
+export function mensagemPronta(a: Assinante | null, saude: Saude, nome: string | null, telefone: string | null, cobrancas: Pick<Cobranca, "moeda">[] = []): { texto: string; link: string | null } {
   const primeiro = (nome ?? "").trim().split(/\s+/)[0];
   const ola = primeiro ? `Olá, ${primeiro}!` : "Olá!";
   let texto: string;
@@ -168,7 +168,10 @@ export function mensagemPronta(a: Assinante | null, saude: Saude, nome: string |
   else if (saude === "parou") texto = `${ola} Aqui é da equipe do Ferramentas do Cristão. Sentimos sua falta no app! Lembrando que a Oficina de Sermões, o Raio-X e a Jornada pela Bíblia estão à sua espera. Se tiver qualquer dificuldade, é só responder aqui. Deus abençoe!`;
   else if (saude === "nao_pagou") texto = `${ola} Aqui é da equipe do Ferramentas do Cristão. Vi que sua compra não foi concluída. Posso te ajudar a finalizar, com outro cartão ou no Pix? Deus abençoe!`;
   else texto = `${ola} Aqui é da equipe do Ferramentas do Cristão. Passando para agradecer por estar com a gente e saber se está tudo certo com o app. Qualquer dúvida, é só responder aqui. Deus abençoe!`;
-  const brasil = a ? ehBrasil(a) : true;
+  // Sem assinatura: só põe o 55 se a compra foi em real; sem moeda, não monta o link (fica o "copiar").
+  const moeda = cobrancas.find((c) => c.moeda)?.moeda ?? null;
+  if (!a && !moeda) return { texto, link: null };
+  const brasil = a ? ehBrasil(a) : moeda === "BRL";
   return { texto, link: linkWhatsapp(telefone, texto, brasil) };
 }
 

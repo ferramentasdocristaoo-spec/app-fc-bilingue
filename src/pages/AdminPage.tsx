@@ -92,6 +92,19 @@ const AdminPage = () => {
   const [clienteEmail, setClienteEmail] = useState(() => { try { return sessionStorage.getItem(SS_CLIENTE) ?? ""; } catch { return ""; } });
   // Ficha do cliente em tela cheia por cima da lista (a lista fica montada e escondida: volta na mesma posição e filtro).
   const [ficha, setFicha] = useState<{ email: string; rolagem: number } | null>(null);
+  const fichaRef = useRef(ficha);
+  fichaRef.current = ficha;
+  const focoAntes = useRef<HTMLElement | null>(null);
+  const fecharFichaJa = useCallback(() => {
+    const rolagem = fichaRef.current?.rolagem ?? 0;
+    setFicha(null);
+    requestAnimationFrame(() => { window.scrollTo(0, rolagem); focoAntes.current?.focus({ preventScroll: true }); });
+  }, []);
+  useEffect(() => {
+    const aoVoltar = () => { if (fichaRef.current) fecharFichaJa(); };
+    window.addEventListener("popstate", aoVoltar);
+    return () => window.removeEventListener("popstate", aoVoltar);
+  }, [fecharFichaJa]);
   const [maisOpen, setMaisOpen] = useState(false);
   const maisBtnRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -137,7 +150,7 @@ const AdminPage = () => {
 
   // Link direto para uma aba (ex.: /fc-control-panel#notificacoes) com a página já aberta.
   useEffect(() => {
-    const onHash = () => { setTabState(tabDaUrl()); setMaisOpen(false); };
+    const onHash = () => { setTabState(tabDaUrl()); setMaisOpen(false); setFicha(null); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -212,6 +225,7 @@ const AdminPage = () => {
   };
 
   const handleLogout = () => {
+    setFicha(null);
     // Na sessão do app, "sair do painel" é só voltar ao app (a conta continua logada).
     if (sessaoEmail) { navigate("/"); return; }
     lembrarAdmin(null);
@@ -222,6 +236,7 @@ const AdminPage = () => {
 
   // Sessão recusada no meio do uso (expirou ou o e-mail saiu de admin_users): volta ao login antigo com aviso.
   const handleUnauthorized = () => {
+    setFicha(null);
     if (sessaoEmail) {
       setSessaoEmail(null);
       setAuthed(!!(sessionStorage.getItem(SS_EMAIL) && sessionStorage.getItem(SS_PASS)));
@@ -294,13 +309,15 @@ const AdminPage = () => {
   const abrirCliente = (email: string) => {
     setClienteEmail(email);
     try { sessionStorage.setItem(SS_CLIENTE, email); } catch { /* sem armazenamento: só nesta tela */ }
+    focoAntes.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setFicha({ email, rolagem: window.scrollY });
     window.scrollTo(0, 0);
+    // O "voltar" do celular fecha a ficha (e não o painel).
+    try { window.history.pushState({ ...(window.history.state ?? {}), fcFicha: 1 }, ""); } catch { /* ignora */ }
   };
   const fecharFicha = () => {
-    const rolagem = ficha?.rolagem ?? 0;
-    setFicha(null);
-    requestAnimationFrame(() => window.scrollTo(0, rolagem));
+    if (window.history.state?.fcFicha) { window.history.back(); return; } // o popstate fecha
+    fecharFichaJa();
   };
 
   const renderSection = () => {
@@ -365,11 +382,11 @@ const AdminPage = () => {
 
         <main className="adm-main" id="adm-conteudo">
           <img className="adm-wm" src={logo} alt="" aria-hidden="true" />
-          <div hidden={ficha !== null}>
+          <div hidden={ficha !== null && !!sessaoEmail}>
             {tab !== "dashboard" && !ehReceita(tab) && <SectionHead title={atual.titulo} lede={atual.lede || undefined} />}
             {renderSection()}
           </div>
-          {ficha && (
+          {ficha && sessaoEmail && (
             <Suspense fallback={<div className="adm-card"><Esqueleto linhas={8} label="Abrindo a ficha" /></div>}>
               <FichaCliente key={ficha.email} creds={creds} email={ficha.email} onUnauthorized={handleUnauthorized} onVoltar={fecharFicha} />
             </Suspense>
