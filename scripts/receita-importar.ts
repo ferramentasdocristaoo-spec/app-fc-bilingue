@@ -6,8 +6,8 @@
 // Uso (na pasta do projeto; a chave de serviço vem do ambiente e NUNCA é mostrada nem fica no histórico do terminal):
 //   export SUPABASE_URL=https://rwyyggtsjbwnwzsnlkgy.supabase.co
 //   read -s SUPABASE_SERVICE_ROLE_KEY && export SUPABASE_SERVICE_ROLE_KEY   # cola a chave (não aparece)
-//   npx vite-node scripts/receita-importar.ts -- vendas.json            # simulação
-//   npx vite-node scripts/receita-importar.ts -- vendas.json --aplicar  # grava
+//   npx vite-node --script scripts/receita-importar.ts vendas.json            # simulação
+//   npx vite-node --script scripts/receita-importar.ts vendas.json --aplicar  # grava
 //   unset SUPABASE_SERVICE_ROLE_KEY; rm vendas.json                      # o arquivo tem e-mails e telefones
 //
 // vendas.json: lista de vendas no formato do kawaipay_listar_vendas (ou { "data": [...] }, ou várias páginas
@@ -59,7 +59,7 @@ async function main() {
   const args = process.argv.slice(2).filter((a) => a !== "--");
   const arquivo = args.find((a) => !a.startsWith("--"));
   const aplicar = args.includes("--aplicar");
-  if (!arquivo) { console.error("Uso: npx vite-node scripts/receita-importar.ts -- vendas.json [--aplicar]"); process.exit(2); }
+  if (!arquivo) { console.error("Uso: npx vite-node --script scripts/receita-importar.ts vendas.json [--aplicar]"); process.exit(2); }
   const url = process.env.SUPABASE_URL;
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !chave) { console.error("Faltam SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no ambiente."); process.exit(2); }
@@ -84,4 +84,7 @@ async function main() {
   if (erros) process.exit(1);
 }
 
-if (process.argv[1]?.includes("receita-importar")) main();
+// Só roda pela linha de comando (e não quando o teste importa o arquivo). O vite-node sem --script NÃO põe o nome do
+// arquivo no argv: em 27/12/2026 isso fez a importação sair calada, sem gravar. Por isso o aviso e o código de erro.
+if (process.argv[1]?.includes("receita-importar")) main().catch((e) => { console.error("Falhou:", e instanceof Error ? e.message : e); process.exit(1); });
+else if (!process.env.VITEST) { console.error("Rode com: npx vite-node --script scripts/receita-importar.ts vendas.json [--aplicar]"); process.exit(2); }
