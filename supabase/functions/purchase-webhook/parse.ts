@@ -41,6 +41,16 @@ export interface CompraLida {
   email: string | null;
   itens: ItemCompra[];
   periodo: PeriodoEvento;
+  /** Cancelamento da assinatura ANTIGA porque a pessoa mudou de plano (não é desistência). */
+  troca?: true;
+}
+
+/**
+ * Troca de plano (KawaiPay, 30/12/2026): paga a nova, a KawaiPay encerra a antiga e avisa assinatura_cancelada com
+ * cancel_reason "troca_de_plano" e o id da nova. Só o motivo decide; sem ele, o index.ts compara o id da assinatura.
+ */
+export function ehTrocaDePlano(evento: string, data: Record<string, unknown>): boolean {
+  return evento === "assinatura_cancelada" && String(data.cancel_reason ?? "").trim().toLowerCase() === "troca_de_plano";
 }
 
 /** Eventos que liberam acesso. Renovação da assinatura chega como evento próprio (não repete compra_aprovada). */
@@ -212,7 +222,7 @@ export function lerCompra(raw: unknown): CompraLida {
   itens.push(...itensExtras(body, "upsells", "upsell"));
 
   const periodo = ev ? periodoDoEvento(data) : PERIODO_VAZIO;
-  return { acao, evento, email, itens, periodo };
+  return { acao, evento, email, itens, periodo, ...(ehTrocaDePlano(evento, data) ? { troca: true as const } : {}) };
 }
 
 export interface PlanoSku {

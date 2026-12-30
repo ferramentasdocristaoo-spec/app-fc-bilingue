@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Home, Mic, LogOut, Library, Map, SlidersHorizontal, Sun, Moon, Shield, HelpCircle, PlayCircle } from "lucide-react";
+import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Home, Mic, LogOut, Library, Map, SlidersHorizontal, Sun, Moon, Shield, HelpCircle, PlayCircle, CreditCard } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
@@ -504,6 +504,9 @@ function SettingsPanel({ onClose }: { onClose: () => void }) {
         <span>{t("dock.account")}</span>
         <div>
           {email && <p className="dock-email">{email}</p>}
+          <Link to="/minha-assinatura" className="dock-set-btn dock-set-assinatura" onClick={onClose}>
+            <CreditCard aria-hidden="true" />{t("assinatura.titulo")}
+          </Link>
           <button type="button" className="dock-set-btn" onClick={signOut}>
             <LogOut aria-hidden="true" />{t("sidebar.logout")}
           </button>

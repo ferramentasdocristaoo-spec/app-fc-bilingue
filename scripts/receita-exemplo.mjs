@@ -211,3 +211,8 @@ export function assinantesFinanceiro(vazio = false) {
   });
   return [...assinantes(), ...extra];
 }
+
+/** Quem está com duas assinaturas vivas (fictícios). */
+export const duplicadas = () => [{ email: "ana.exemplo@exemplo.com", nome: "Ana Exemplo", assinaturas: [
+  { pedido: "KP00000001", plano: "br_mensal", meses: 1, valor: 19.9, moeda: "BRL", desde: iso(12), fim: iso(-18).slice(0, 10) },
+  { pedido: "KP00000002", plano: "br_12m", meses: 12, valor: 159.9, moeda: "BRL", desde: iso(1), fim: iso(-364).slice(0, 10) }] }];

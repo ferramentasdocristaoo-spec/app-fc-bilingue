@@ -115,7 +115,7 @@
   border: 1.5px solid hsl(var(--gold));
   background: hsl(var(--card));
   color: hsl(var(--ink));
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   text-decoration: none;
 }

@@ -10,6 +10,7 @@
 //   número de pedido próprio). NÃO manda: moeda, adquirente, parcelas, motivo da recusa, taxa da adquirente.
 // A moeda sai do produto (SKU → moeda, a mesma tabela dos e-mails de renovação).
 import { moedaDoProduto } from "../_shared/email/renovar.ts";
+import { ehTrocaDePlano } from "./parse.ts";
 
 export type ClasseReceita =
   | "pago" | "reembolso" | "chargeback" | "recusa" | "aberto" | "expirado"
@@ -145,7 +146,8 @@ export function lancamentoDoAviso(raw: unknown): Lancamento | null {
   }));
   return {
     classe,
-    evento,
+    // Troca de plano: o SQL 20261231010000 lê este nome e não conta como cancelamento.
+    evento: ehTrocaDePlano(evento, d) ? "troca_de_plano" : evento,
     email,
     pedido: ou(d.order_id),
     pedido_uuid: ou(d.order_uuid),

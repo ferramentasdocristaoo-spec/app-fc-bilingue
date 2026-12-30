@@ -16,6 +16,7 @@ let semSql = false;
 let semConsumo = false;
 let antes = false;
 let semFin = false;
+let semDup = false;
 const COT = { date: "2026-12-29", rates: { BRL: 6, USD: 1.2, GBP: 0.8 } }; // US$ 1 = R$ 5 · € 1 = R$ 6
 const cotacao = vi.fn();
 
@@ -30,6 +31,7 @@ function responder() {
       case "admin_receita_cliente": return { data: EX.ficha(args._email), error: null };
       case "admin_receita_consumo": return semConsumo ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: EX.consumo(args._email, antes), error: null };
       case "admin_financeiro": return semFin ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: EX.financeiro(vazio), error: null };
+      case "admin_assinaturas_duplicadas": return semDup ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: vazio ? [] : EX.duplicadas(), error: null };
       case "admin_gasto_salvar": return { data: EX.gastoSalvar(args), error: null };
       case "admin_gasto_apagar": return { data: EX.gastoApagar(args), error: null };
       default: return { data: null, error: { message: "?" } };
@@ -41,9 +43,20 @@ const abrir = (sub: SubReceita, extra: Partial<{ sessao: boolean; abrirCliente: 
   render(<ReceitaSection creds={creds} sessao={extra.sessao ?? true} sub={sub} onIr={extra.onIr ?? vi.fn()} onUnauthorized={vi.fn()} clienteEmail={extra.clienteEmail ?? ""} abrirCliente={extra.abrirCliente ?? vi.fn()} />);
 
 describe("setor Receita do Admin", () => {
-  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; semConsumo = false; antes = false; semFin = false; EX.zerarGastos(); localStorage.clear(); cotacao.mockReset().mockResolvedValue({ ok: true, json: async () => COT }); vi.stubGlobal("fetch", cotacao); responder(); window.scrollTo = vi.fn(); });
+  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; semConsumo = false; antes = false; semFin = false; semDup = false; EX.zerarGastos(); localStorage.clear(); cotacao.mockReset().mockResolvedValue({ ok: true, json: async () => COT }); vi.stubGlobal("fetch", cotacao); responder(); window.scrollTo = vi.fn(); });
 
   const cartao = (nome: RegExp) => screen.getByRole("region", { name: nome });
+
+  it("Quem precisa de atenção: duas assinaturas, com o que cancelar; sem o SQL novo avisa e o resto segue", async () => {
+    const a = abrir("receita");
+    const at = within(await screen.findByRole("region", { name: "Quem precisa de atenção" }));
+    expect(at.getByRole("heading", { name: "Duas assinaturas 1" })).toBeInTheDocument();
+    expect(at.getByText("cancele a antiga no KawaiPay")).toBeInTheDocument();
+    expect(at.getByText(/antiga: mensal de .* pedido KP00000001/)).toBeInTheDocument();
+    a.unmount(); semDup = true; abrir("receita");
+    expect(await screen.findByText(/Ainda não dá para ver quem está com duas assinaturas/)).toBeInTheDocument();
+    expect(screen.queryByText("cancele a antiga no KawaiPay")).toBeNull();
+  });
 
   it("Este mês: entrou, gastou e sobrou, com total aproximado em reais e cada moeda à vista", async () => {
     abrir("receita");

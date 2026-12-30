@@ -1,9 +1,9 @@
 /**
- * Endereços de venda do FC (placeholders, 14/11/2026 — confirmar com o dono).
- * O app só aponta para eles: renovar o plano e ativar o adicional de idiomas são compras no checkout.
+ * Página de venda do Brasil, nos planos. Até 30/12/2026 apontava para ferramentasdocristao.com/br, que dá erro 404.
+ * (Os idiomas são oferecidos dentro do checkout; a página não tem uma parte só deles.)
  */
-export const RENEW_URL = "https://ferramentasdocristao.com/br";
-export const UPGRADE_IDIOMAS_URL = "https://ferramentasdocristao.com/br#idiomas";
+export const RENEW_URL = "https://br.ferramentadocristao.com/#planos";
+export const UPGRADE_IDIOMAS_URL = RENEW_URL;
 
 /**
  * Checkout internacional por idioma do app (produtos KawaiPay de 22/12/2026, um produto com os 4 planos).

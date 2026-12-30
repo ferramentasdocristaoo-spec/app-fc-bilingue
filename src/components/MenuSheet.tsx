@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Drawer as DrawerPrimitive } from "vaul";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Mic, Library, Map, LogOut, Sun, Moon, X, Shield, HelpCircle, PlayCircle } from "lucide-react";
+import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Mic, Library, Map, LogOut, Sun, Moon, X, Shield, HelpCircle, PlayCircle, CreditCard } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -165,6 +165,11 @@ export function MenuSheet({ open, onOpenChange }: MenuSheetProps) {
               <span className="msheet-admin-desc">{t("admin.openDescription")}</span>
             </Link>
           )}
+
+          <Link to="/minha-assinatura" className="msheet-admin" onClick={() => onOpenChange(false)}>
+            <CreditCard aria-hidden="true" />
+            <span>{t("assinatura.titulo")}</span>
+          </Link>
 
           <div ref={setBody} className="msheet-body" data-cols={cols}>
             {groups.map((group) => (

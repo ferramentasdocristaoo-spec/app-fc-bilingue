@@ -17,6 +17,11 @@ export interface Financeiro {
   gastos: Gasto[]; anuncios: { mes: string; moeda: string; conta: string; valor: number }[]; anuncio_ligado: boolean; anuncio_ultimo: string | null;
   ia: { mes: string; acao: string; n: number }[]; ia_desde: string | null;
 }
+/** Pessoa com duas (ou mais) assinaturas vivas na KawaiPay; a mais antiga vem primeiro. */
+export interface Duplicada {
+  email: string; nome: string | null;
+  assinaturas: { pedido: string | null; plano: string | null; meses: number | null; valor: number | null; moeda: string | null; desde: string; fim: string | null }[];
+}
 export interface Quantia { moeda: string | null; valor: number }
 export interface Cotacao { data: string; emReais: Record<string, number> }
 

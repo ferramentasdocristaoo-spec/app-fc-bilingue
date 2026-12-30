@@ -169,3 +169,29 @@ export function resumoPagamento(d: DadosPagamento, idioma: IdiomaEmail): [string
   if (ate) linhas.push([r.validade, ate]);
   return linhas;
 }
+
+// ---------- Mudança de plano no app ("Minha assinatura", 30/12/2026) ----------
+export type MesesPlano = 1 | 3 | 6 | 12;
+/** Preço cobrado em cada período (conferido nos 9 produtos da KawaiPay em 30/12/2026). Fora do Brasil é igual em toda moeda. */
+const VALOR_BR: Record<MesesPlano, number> = { 1: 19.9, 3: 49.9, 6: 89.9, 12: 159.9 };
+const VALOR_FORA: Record<MesesPlano, number> = { 1: 12, 3: 33, 6: 60, 12: 108 };
+
+export interface OpcaoPlano { meses: MesesPlano; valor: number; porMes: number; moeda: string; url: string }
+
+/**
+ * Planos mais longos que o atual, no produto que a pessoa JÁ paga. Fora do Brasil o produto sai do SKU gravado na compra
+ * (é ele que diz a moeda); sem SKU conhecido devolve null: nunca chuta a moeda pelo idioma.
+ */
+export function planosParaMudar(sku: string | null | undefined, plano: string | null | undefined): OpcaoPlano[] | null {
+  const prod = (sku ? SKU_PRODUTO[sku] : undefined) ?? (ehBr(plano) ? P.br_planos : undefined);
+  if (!prod) return null;
+  const atual = mesesDoPlano(plano) ?? 1;
+  const valores = prod.moeda === "BRL" ? VALOR_BR : VALOR_FORA;
+  return ([3, 6, 12] as const).filter((m) => m > atual).map((m) => {
+    const preco = (prod as Produto).precos[m];
+    return {
+      meses: m, valor: valores[m], porMes: Math.round(Math.round(valores[m] * 100) / m) / 100, moeda: prod.moeda,
+      url: `${CK}/${prod.id}${preco ? `?price=${preco}` : ""}`,
+    };
+  });
+}

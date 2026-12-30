@@ -16,6 +16,7 @@ import RaioXPage from "./pages/RaioXPage.tsx";
 import DevocionalPage from "./pages/DevocionalPage.tsx";
 import NomesPage from "./pages/NomesPage.tsx";
 import GarimpoPage from "./pages/GarimpoPage.tsx";
+import MinhaAssinaturaPage from "./pages/MinhaAssinaturaPage.tsx";
 import MuralPage from "./pages/MuralPage.tsx";
 import VozDeDeusPage from "./pages/VozDeDeusPage.tsx";
 import PulpitoPage from "./pages/PulpitoPage.tsx";
@@ -93,6 +94,7 @@ const ProtectedRoutes = () => {
         <Route path="/livraria" element={<LivrariaPage />} />
         <Route path="/livraria/:productSlug" element={<ColecaoPage />} />
         <Route path="/livraria/:productSlug/:volumeSlug" element={<LeitorPage />} />
+        <Route path="/minha-assinatura" element={<MinhaAssinaturaPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

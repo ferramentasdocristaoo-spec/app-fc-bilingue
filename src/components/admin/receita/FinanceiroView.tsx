@@ -2,18 +2,18 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { Esqueleto, Vazio, fmt } from "../admin-ui";
 import { AvisoSemSql, ErroCartao, LinhaCotacao, Pill, Total, type SubReceita } from "./ReceitaComum";
-import { lerAssinantes, lerCotacao, lerFinanceiro, lerResumo, type Creds, type Falha } from "./receita-dados";
+import { lerAssinantes, lerCotacao, lerDuplicadas, lerFinanceiro, lerResumo, type Creds, type Falha } from "./receita-dados";
 import { dataBr, diasDesde, dinheiro, fraseDoDia, nomeForma, quantoDeve, type Assinante, type Resumo } from "./receita-util";
 import {
   colunas, emReais, emRisco, entradasDoMes, gastosDoMes, menos, mesDe, mesesDoResumo, nomeMes, preverCobrancas, quantias, quantiasEmRisco, somarMesesAoMes,
-  type Cotacao, type Financeiro, type Previsto, type Quantia,
+  type Cotacao, type Duplicada, type Financeiro, type Previsto, type Quantia,
 } from "./financeiro-util";
 import { GraficoMeses } from "./GraficoMeses";
 import { ResumoDetalhes } from "./ResumoDetalhes";
 import { falhaDe, Pessoa } from "./ReceitaListas";
 
 interface Props { creds: Creds; onUnauthorized: () => void; abrirCliente: (e: string) => void; onIr: (s: SubReceita) => void }
-type Dados = { r: Resumo; lista: Assinante[]; f: Financeiro | null };
+type Dados = { r: Resumo; lista: Assinante[]; f: Financeiro | null; dup: Duplicada[] | null };
 /** undefined = ainda buscando. */
 type Cot = Cotacao | null | undefined;
 
@@ -35,8 +35,8 @@ export function FinanceiroView({ creds, onUnauthorized, abrirCliente, onIr }: Pr
     // À parte: cotação lenta não segura a tela.
     void lerCotacao().then((c) => { if (vivo) setCot(c); });
     // A primeira leitura troca a senha pela chave temporária; as outras aproveitam a mesma.
-    Promise.all([lerResumo(creds), lerAssinantes(creds, tentativa > 0), lerFinanceiro(creds)])
-      .then(([r, lista, f]) => { if (vivo) setD({ r, lista, f }); })
+    Promise.all([lerResumo(creds), lerAssinantes(creds, tentativa > 0), lerFinanceiro(creds), lerDuplicadas(creds)])
+      .then(([r, lista, f, dup]) => { if (vivo) setD({ r, lista, f, dup }); })
       .catch((e) => { if (vivo) setFalha(falhaDe(e, onUnauthorized)); });
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,7 +178,7 @@ function Grupo({ titulo, dica, itens, cot, cor, abrirCliente }: { titulo: string
 }
 
 const PRIMEIROS = 5;
-function Atencao({ d: { lista, f }, abrirCliente, onIr }: { d: Dados; abrirCliente: (e: string) => void; onIr: (s: SubReceita) => void }) {
+function Atencao({ d: { lista, f, dup }, abrirCliente, onIr }: { d: Dados; abrirCliente: (e: string) => void; onIr: (s: SubReceita) => void }) {
   const vencem = lista.filter((a) => a.situacao === "vence_logo" && a.origem_acesso === "pago").sort((x, y) => String(x.expires_at).localeCompare(String(y.expires_at)));
   const atrasados = emRisco(lista).sort((x, y) => (y.dias_atraso ?? 0) - (x.dias_atraso ?? 0));
   const recusadas = f?.recusadas ?? [];
@@ -193,6 +193,19 @@ function Atencao({ d: { lista, f }, abrirCliente, onIr }: { d: Dados; abrirClien
     <section className="adm-card adm-fin-card" aria-labelledby="fin-at">
       <h2 id="fin-at">Quem precisa de atenção</h2>
       <div className="adm-fin-ats">
+        {dup && dup.length > 0 && (
+          <div className="adm-fin-at">
+            <h3>Duas assinaturas <span>{fmt(dup.length)}</span></h3>
+            <p className="adm-rc-nota"><b>Cancele a antiga no KawaiPay</b>, senão a pessoa paga as duas.</p>
+            <ul className="adm-fin-lista">
+              {dup.map((x) => { const a = x.assinaturas[0]; return (
+                <Linha key={x.email} a={x} abrir={abrirCliente} valor={a.valor != null ? dinheiro(a.valor, a.moeda) : "—"}
+                  sub={`antiga: ${a.meses ? periodo(a.meses) : "plano"} de ${dataBr(a.desde).slice(0, 5)}${a.pedido ? ` · pedido ${a.pedido}` : ""}`} tag={<Pill tom="bad">cancele a antiga no KawaiPay</Pill>} />
+              ); })}
+            </ul>
+          </div>
+        )}
+        {dup === null && <p className="adm-rc-nota">Ainda não dá para ver quem está com duas assinaturas: falta uma etapa no banco (o SQL de Minha assinatura) ou a conferência falhou.</p>}
         {bloco("Vencem em 7 dias", vencem.length, vencem.map((a) => <Linha key={a.email} a={a} abrir={abrirCliente} valor={a.ultimo_valor != null ? dinheiro(a.ultimo_valor, a.ultima_moeda) : "—"} sub={`${dataBr(a.expires_at).slice(0, 5)} · ${nomeForma(a.ultima_forma)}`} />), "Ninguém vence nos próximos 7 dias.", "receita-clientes")}
         {bloco("Atrasados", atrasados.length, atrasados.map((a) => { const q = quantoDeve(a); return <Linha key={a.email} a={a} abrir={abrirCliente} valor={q.valor != null ? dinheiro(q.valor, q.moeda) : "—"} sub={a.dias_atraso != null ? `há ${plural(a.dias_atraso, "dia", "dias")}` : ""} tag={a.situacao === "suspenso" ? <Pill tom="bad">acesso pausado</Pill> : undefined} />; }), "Ninguém atrasado.", "receita-inadimplentes")}
         {f && bloco("Pagamento recusado (30 dias)", recusadas.length, recusadas.map((x) => <Linha key={x.email} a={x} abrir={abrirCliente} valor={dinheiro(x.valor, x.moeda)} sub={dataBr(x.quando).slice(0, 5)} />), "Nenhum recusado sem pagar depois.", "receita-faturas")}

@@ -12,5 +12,8 @@ verify_jwt = false
 [functions.email-send]
 verify_jwt = false
 
+[functions.minha-assinatura]
+verify_jwt = false
+
 [functions.email-eventos]
 verify_jwt = false

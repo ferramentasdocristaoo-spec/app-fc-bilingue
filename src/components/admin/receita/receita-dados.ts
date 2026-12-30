@@ -2,7 +2,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Assinante, Cobranca, Resumo } from "./receita-util";
 import type { Consumo } from "./receita-consumo";
-import type { Cotacao, Financeiro, Gasto } from "./financeiro-util";
+import type { Cotacao, Duplicada, Financeiro, Gasto } from "./financeiro-util";
 
 export type Creds = { _admin_email: string; _admin_password: string };
 export type Falha = "acesso" | "sem_sql" | "rede" | "tentativas" | "invalido" | "limite";
@@ -116,6 +116,8 @@ export async function lerFinanceiro(c: Creds): Promise<Financeiro | null> {
   try { return await chamar<Financeiro>("admin_financeiro", c); }
   catch (e) { if (e instanceof ErroReceita && e.tipo === "sem_sql") return null; throw e; }
 }
+/** null = não deu para conferir (falta o SQL 20261231010000 ou falhou): o resto do Financeiro não depende disto. */
+export const lerDuplicadas = (c: Creds): Promise<Duplicada[] | null> => chamar<Duplicada[]>("admin_assinaturas_duplicadas", c).catch(() => null);
 /** `aPartirDe`: gasto de todo mês muda só daquele mês em diante (os meses passados ficam como estavam). */
 export const salvarGasto = (c: Creds, g: Omit<Gasto, "termina_em">, aPartirDe: string | null = null, novoId: string | null = null) =>
   chamar<string>("admin_gasto_salvar", { ...c, _gasto: g, _a_partir_de: aPartirDe, _novo_id: novoId });

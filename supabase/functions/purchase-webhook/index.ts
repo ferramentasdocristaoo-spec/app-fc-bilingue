@@ -10,6 +10,8 @@ import { lancamentoDoAviso } from "./receita.ts";
 // - compra_aprovada / assinatura_renovada liberam e estendem a validade a partir da validade atual,
 //   pelo período que a KawaiPay manda no evento (billing_interval); sem período, vale o months do sku_plans.
 // - assinatura_cancelada / assinatura_atrasada: acesso fica até o fim do período já pago (só registra o status).
+// - troca de plano (30/12/2026): cancelamento, atraso ou suspensão da assinatura ANTIGA de quem tem outra viva não
+//   marca, não trava e não manda e-mail (motivo "troca_de_plano" ou, sem ele, comparando o id da assinatura).
 // - reembolso / chargeback bloqueiam. O resto responde 200 "ignored". Nunca 404: a KawaiPay pausa a fila.
 // - Mesmo aviso repetido (chave evento:pedido:e-mail em purchase_webhook_eventos) não aplica de novo.
 // SKU desconhecido não libera nada (a mesma loja vende os e-books da Livraria).
@@ -98,7 +100,7 @@ Deno.serve(async (req) => {
       const { error } = await supabase.from("purchase_webhook_eventos").delete().eq("chave", chave!);
       if (error) console.error("Erro ao desfazer a reserva do evento:", error);
     }
-    if (res.aplicado) {
+    if (res.aplicado && !res.semEmail) {
       // Segundo plano: a KawaiPay recebe a resposta sem esperar o Resend.
       const envio = emailDaVenda(supabase, lerConfig((k) => Deno.env.get(k)), compra, raw, planos, res.estado);
       // deno-lint-ignore no-explicit-any
@@ -143,7 +145,7 @@ function agendarReceita(raw: unknown) {
 // Sem tipos gerados do banco aqui: cliente "solto", como já era no código inline.
 // deno-lint-ignore no-explicit-any
 type Supa = any;
-type Resultado = { resposta: Response; aplicado: boolean; estado?: EstadoGravado };
+type Resultado = { resposta: Response; aplicado: boolean; estado?: EstadoGravado; semEmail?: boolean };
 const naoAplicado = (resposta: Response): Resultado => ({ resposta, aplicado: false });
 
 /**
@@ -168,6 +170,14 @@ async function marcarStatus(supabase: Supa, email: string, status: string) {
   if (error) console.error(`Erro ao gravar assinatura_status=${status} (rode o SQL 2026-12-22):`, error);
 }
 
+/** Aviso de uma assinatura que não é a única viva da pessoa. Sem o SQL 20261231010000 ou sem o id: false (como antes). */
+async function eAssinaturaAntiga(supabase: Supa, email: string, assinatura: string | null): Promise<boolean> {
+  if (!assinatura) return false;
+  const { data, error } = await supabase.rpc("fc_tem_outra_assinatura", { _email: email, _assinatura: assinatura });
+  if (error) { console.error("Erro ao comparar assinaturas (rode o SQL 2026-12-31 minha assinatura):", error); return false; }
+  return data === true;
+}
+
 async function processar(supabase: Supa, compra: CompraLida, email: string, planos: PlanoSku[], candidatos: string[]): Promise<Resultado> {
   const { data: atualRow, error: atualErr } = await supabase
     .from("approved_emails")
@@ -178,6 +188,12 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
   const atual: (EstadoAcesso & { id: string; bloqueado: boolean }) | null = atualRow
     ? { id: atualRow.id, plan: atualRow.plan ?? null, expires_at: atualRow.expires_at ?? null, idiomas_liberados: !!atualRow.idiomas_liberados, bloqueado: !!atualRow.bloqueado }
     : null;
+
+  if (atual && planos.length > 0 && (compra.acao === "manter" || compra.acao === "suspender")
+      && (compra.troca || (await eAssinaturaAntiga(supabase, email, compra.periodo.assinaturaId)))) {
+    console.log(`${compra.evento} da assinatura antiga de ${mascararEmail(email)}: ${compra.troca ? "troca de plano" : "há outra assinatura viva"}, nada muda`);
+    return { resposta: json({ success: true, action: "old_subscription", email }), aplicado: true, semEmail: true };
+  }
 
   if (compra.acao === "manter") {
     // Cancelada/atrasada: não mexe na validade (vence sozinha no fim do período pago).
