@@ -151,6 +151,16 @@ describe("troca de plano no webhook", () => {
     expect((await ana()).assinatura_status).toBe("cancelada");
     await pagaAnual();
     expect((await ana()).assinatura_status).toBe("ativa");
+    expect(await classes()).toEqual(["troca"]);
+  });
+  it("reembolso: o da antiga não trava quem paga a nova; o da nova trava mesmo com a antiga viva; chargeback trava sempre", async () => {
+    await pagaMensal(); await pagaAnual();
+    expect(await aviso("reembolso", { order_id: "KPx", subscription_id: MENSAL, status: "refunded" })).toMatchObject({ action: "old_subscription" });
+    expect(await ana()).toMatchObject({ bloqueado: false, assinatura_status: "ativa" });
+    expect(await aviso("reembolso", { order_id: "KPy", subscription_id: ANUAL, status: "refunded" })).toMatchObject({ action: "blocked" });
+    expect(await ana()).toMatchObject({ bloqueado: true, assinatura_status: "reembolsada" });
+    await db.exec("UPDATE public.approved_emails SET bloqueado = false, assinatura_status = 'ativa'"); await pagaAnual();
+    expect(await aviso("chargeback", { subscription_id: MENSAL })).toMatchObject({ action: "blocked" });
   });
   it("cancelamento de verdade continua valendo: da única, da nova depois da troca e das duas", async () => {
     await pagaMensal(); await cancela();
@@ -238,7 +248,7 @@ describe("só a própria pessoa lê", () => {
     expect((await confirmar(ultimo)).corpo.erro).toBe("vencido");
   });
   it("tabelas e funções internas fechadas para o app", async () => {
-    for (const papel of ["anon", "authenticated"]) for (const q of ["SELECT hash FROM public.assinatura_chaves", "SELECT hash FROM public.assinatura_codigos", "SELECT public.fc_assinaturas_vivas()", "SELECT public.fc_tem_outra_assinatura('a', 'b')", "SELECT public.fc_codigo_criar('a', 'b', 'c')", "SELECT public.fc_codigo_confirmar('a', 'b', 'c')"]) {
+    for (const papel of ["anon", "authenticated"]) for (const q of ["SELECT hash FROM public.assinatura_chaves", "SELECT hash FROM public.assinatura_codigos", "SELECT public.fc_assinaturas_vivas()", "SELECT public.fc_tem_outra_assinatura('a', 'b')", "SELECT public.fc_assinatura_trocada('a', 'b')", "SELECT public.fc_codigo_criar('a', 'b', 'c')", "SELECT public.fc_codigo_confirmar('a', 'b', 'c')"]) {
       await expect(como(papel, q), `${papel} ${q}`).rejects.toThrow(/permission denied/);
     }
   });

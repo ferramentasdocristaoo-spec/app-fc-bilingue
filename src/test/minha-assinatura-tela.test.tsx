@@ -90,6 +90,10 @@ describe("Minha assinatura", () => {
     link.addEventListener("click", (e) => e.preventDefault()); fireEvent.click(link);
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(screen.getByText(/Conferindo o pagamento/)).toBeInTheDocument();
+    // Renovou o mesmo plano enquanto isso: não é a troca.
+    acesso = { ...acesso, expires_at: "2027-02-20T12:00:00Z" };
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    expect(screen.getByText(/Conferindo o pagamento/)).toBeInTheDocument();
     acesso = { ...acesso, plan: "br_12m", expires_at: "2028-01-20T12:00:00Z" };
     await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
     expect(screen.getByText("Pagamento confirmado. Seu plano já mudou.")).toBeInTheDocument();

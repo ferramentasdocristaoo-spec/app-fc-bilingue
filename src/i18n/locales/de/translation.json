@@ -921,7 +921,7 @@
     "ate": "Gültig bis {{data}}.",
     "semFim": "Dein Zugang hat kein Enddatum.",
     "renova_sim": "Verlängert sich automatisch über deine Karte.",
-    "renova_pix": "Verlängert sich nicht automatisch: Gegen Ende bekommst du eine Zahlungsaufforderung.",
+    "renova_pix": "Verlängert sich automatisch, wenn du Pix Automático bei deiner Bank erlaubt hast. Wenn nicht, bekommst du gegen Ende eine Zahlungsaufforderung.",
     "renova_nao": "Verlängert sich nicht automatisch. Der Zugang bleibt bis zu diesem Datum.",
     "renova_nao_sei": "Wir können hier nicht sehen, ob es sich automatisch verlängert. Frag uns per WhatsApp.",
     "confirmar": "Bestätige, dass du es bist",

@@ -921,7 +921,7 @@
     "ate": "Válido hasta el {{data}}.",
     "semFim": "Tu acceso no tiene fecha de fin.",
     "renova_sim": "Se renueva automáticamente con tu tarjeta.",
-    "renova_pix": "No se renueva automáticamente: cerca del final te llega un cobro para pagar.",
+    "renova_pix": "Se renueva automáticamente si autorizaste el Pix Automático en tu banco. Si no, te llega un cobro cerca del final.",
     "renova_nao": "No se renueva automáticamente. El acceso sigue hasta esa fecha.",
     "renova_nao_sei": "No podemos ver aquí si se renueva automáticamente. Pregúntanos por WhatsApp.",
     "confirmar": "Confirma que eres tú",

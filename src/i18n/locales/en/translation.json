@@ -921,7 +921,7 @@
     "ate": "Valid until {{data}}.",
     "semFim": "Your access has no end date.",
     "renova_sim": "Renews automatically on your card.",
-    "renova_pix": "Does not renew automatically: near the end you will get a payment request.",
+    "renova_pix": "Renews automatically if you authorized Pix Automático at your bank. If not, you will get a payment request near the end.",
     "renova_nao": "Does not renew automatically. Your access continues until that date.",
     "renova_nao_sei": "We can't see here whether it renews automatically. Ask us on WhatsApp.",
     "confirmar": "Confirm it's you",

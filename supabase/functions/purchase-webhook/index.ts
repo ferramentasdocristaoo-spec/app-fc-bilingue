@@ -171,9 +171,9 @@ async function marcarStatus(supabase: Supa, email: string, status: string) {
 }
 
 /** Aviso de uma assinatura que não é a única viva da pessoa. Sem o SQL 20261231010000 ou sem o id: false (como antes). */
-async function eAssinaturaAntiga(supabase: Supa, email: string, assinatura: string | null): Promise<boolean> {
+async function eAssinaturaAntiga(supabase: Supa, email: string, assinatura: string | null, pergunta: "fc_tem_outra_assinatura" | "fc_assinatura_trocada" = "fc_tem_outra_assinatura"): Promise<boolean> {
   if (!assinatura) return false;
-  const { data, error } = await supabase.rpc("fc_tem_outra_assinatura", { _email: email, _assinatura: assinatura });
+  const { data, error } = await supabase.rpc(pergunta, { _email: email, _assinatura: assinatura });
   if (error) { console.error("Erro ao comparar assinaturas (rode o SQL 2026-12-31 minha assinatura):", error); return false; }
   return data === true;
 }
@@ -250,6 +250,11 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     if (avulsos.length) {
       const ok = await mexerIdiomas(supabase, email, avulsos, "remover", null);
       if (!ok && soAdicional) return naoAplicado(json({ error: "Erro ao tirar idiomas" }, 500));
+    }
+    // Reembolso da assinatura antiga de quem já paga uma mais nova: o acesso é da nova. Chargeback trava sempre.
+    if (!soAdicional && compra.evento !== "chargeback" && (await eAssinaturaAntiga(supabase, email, compra.periodo.assinaturaId, "fc_assinatura_trocada"))) {
+      console.log(`${compra.evento} da assinatura antiga de ${mascararEmail(email)}: há uma mais nova paga, acesso mantido`);
+      return { resposta: json({ success: true, action: "old_subscription", email }), aplicado: true, semEmail: true };
     }
     // idiomas_liberados (tudo liberado) só cai com o adicional ANTIGO (unlocks_languages), nunca por idioma avulso.
     const legado = doPrincipal.some((p) => p.unlocks_languages);

@@ -45,8 +45,17 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, p
   SELECT coalesce(btrim(_assinatura), '') <> ''
      AND EXISTS (SELECT 1 FROM public.fc_assinaturas_vivas(_email) v WHERE v.assinatura <> left(btrim(_assinatura), 80));
 $$;
-REVOKE ALL ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text) FROM public, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text) TO service_role;
+-- Esta assinatura já foi trocada por uma MAIS NOVA que está viva? (Devolver o dinheiro da antiga não trava quem paga a nova;
+-- devolver o da nova continua travando, mesmo que a antiga ainda esteja viva.)
+CREATE OR REPLACE FUNCTION public.fc_assinatura_trocada(_email text, _assinatura text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT EXISTS (SELECT 1 FROM public.fc_assinaturas_vivas(_email) v
+                  WHERE v.assinatura <> left(btrim(_assinatura), 80)
+                    AND v.desde > (SELECT min(c.paga_em) FROM public.receita_cobrancas c
+                                    WHERE lower(c.email) = lower(btrim(_email)) AND c.assinatura = left(btrim(_assinatura), 80)));
+$$;
+REVOKE ALL ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text), public.fc_assinatura_trocada(text, text) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text), public.fc_assinatura_trocada(text, text) TO service_role;
 
 -- ---------- 2) Cancelamento por troca não é cancelamento ----------
 CREATE OR REPLACE FUNCTION public.fc_evento_de_troca() RETURNS trigger
@@ -66,6 +75,23 @@ REVOKE ALL ON FUNCTION public.fc_evento_de_troca() FROM public, anon, authentica
 DROP TRIGGER IF EXISTS fc_evento_de_troca ON public.receita_eventos;
 CREATE TRIGGER fc_evento_de_troca BEFORE INSERT ON public.receita_eventos
   FOR EACH ROW WHEN (NEW.classe = 'cancelamento') EXECUTE FUNCTION public.fc_evento_de_troca();
+
+-- Aviso sem o motivo que chegou ANTES do pagamento da nova: se outra assinatura começa em até 1 hora, era troca.
+CREATE OR REPLACE FUNCTION public.fc_pagou_depois_da_troca() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  UPDATE public.receita_eventos e SET classe = 'troca'
+    FROM public.receita_cobrancas c
+   WHERE c.id = NEW.cobranca_id AND c.tipo = 'primeira' AND c.assinatura IS NOT NULL
+     AND e.classe = 'cancelamento' AND lower(e.email) = lower(NEW.email) AND e.chave <> 'cancelamento:' || c.assinatura
+     AND e.ocorreu_em BETWEEN NEW.ocorreu_em - interval '1 hour' AND NEW.ocorreu_em + interval '5 minutes';
+  RETURN NULL;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.fc_pagou_depois_da_troca() FROM public, anon, authenticated;
+DROP TRIGGER IF EXISTS fc_pagou_depois_da_troca ON public.receita_eventos;
+CREATE TRIGGER fc_pagou_depois_da_troca AFTER INSERT ON public.receita_eventos
+  FOR EACH ROW WHEN (NEW.classe = 'pago') EXECUTE FUNCTION public.fc_pagou_depois_da_troca();
 
 -- ---------- 3) Financeiro: duas assinaturas vivas ----------
 -- Dentro de cada pessoa, a mais antiga vem primeiro (é a que se cancela).
@@ -98,7 +124,7 @@ ALTER TABLE public.assinatura_chaves ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.assinatura_codigos, public.assinatura_chaves FROM public, anon, authenticated;
 REVOKE ALL ON SEQUENCE public.assinatura_codigos_id_seq FROM public, anon, authenticated;
 
--- Pode mandar um código? Grava o hash e devolve {"enviar": true}. Limites: 3 por hora e 6 por dia por e-mail, 12 por hora
+-- Pode mandar um código? Grava o hash e devolve {"enviar": true}. Limites: 3 por hora e 6 por dia por e-mail, 8 por dia
 -- por endereço e 30 por dia no total (o Resend tem 100 e-mails por dia, e os da venda vêm primeiro).
 CREATE OR REPLACE FUNCTION public.fc_codigo_criar(_email text, _origem text, _hash text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -112,7 +138,7 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.assinatura_codigos WHERE email = v_email AND criado_em > now() - interval '1 hour') >= 3
      OR (SELECT count(*) FROM public.assinatura_codigos WHERE email = v_email) >= 6
-     OR (SELECT count(*) FROM public.assinatura_codigos WHERE origem = v_origem AND criado_em > now() - interval '1 hour') >= 12
+     OR (SELECT count(*) FROM public.assinatura_codigos WHERE origem = v_origem) >= 8
      OR (SELECT count(*) FROM public.assinatura_codigos) >= 30 THEN
     RETURN jsonb_build_object('enviar', false, 'motivo', 'limite');
   END IF;
@@ -143,7 +169,7 @@ REVOKE ALL ON FUNCTION public.fc_codigo_criar(text, text, text), public.fc_codig
 GRANT EXECUTE ON FUNCTION public.fc_codigo_criar(text, text, text), public.fc_codigo_confirmar(text, text, text) TO service_role;
 
 -- Leitura. NÃO recebe e-mail: quem manda é a chave. null = chave ausente, vencida ou de outra época (a tela pede o código).
--- renova: sim (cartão) | pix (a cobrança chega e a pessoa paga) | nao (cancelada) | nao_sei.
+-- renova: sim (cartão) | pix (só se a pessoa autorizou o Pix Automático no banco: o aviso não diz) | nao (cancelada) | nao_sei.
 CREATE OR REPLACE FUNCTION public.minha_assinatura(_chave text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, extensions, pg_temp AS $$
   SELECT jsonb_build_object(
@@ -152,7 +178,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, ext
       'renova', CASE
         WHEN a.bloqueado OR coalesce(a.assinatura_status, '') IN ('cancelada', 'reembolsada', 'chargeback') THEN 'nao'
         WHEN lower(coalesce(v.forma, '')) IN ('card', 'credit_card', 'cartao', 'cartão') THEN 'sim'
-        WHEN lower(coalesce(v.forma, '')) IN ('pix', 'boleto') THEN 'pix'
+        WHEN lower(coalesce(v.forma, '')) = 'pix' THEN 'pix'
         ELSE 'nao_sei' END)
     FROM public.assinatura_chaves k
     JOIN public.approved_emails a ON lower(a.email) = k.email
@@ -189,9 +215,10 @@ COMMIT;
 
 -- VOLTAR ATRÁS:
 --   DROP TRIGGER IF EXISTS fc_evento_de_troca ON public.receita_eventos;
+--   DROP TRIGGER IF EXISTS fc_pagou_depois_da_troca ON public.receita_eventos;
 --   DROP TRIGGER IF EXISTS assinatura_chaves_apagar ON public.approved_emails;
 --   DROP TRIGGER IF EXISTS assinatura_chaves_trocar ON public.approved_emails;
 --   DROP FUNCTION IF EXISTS public.minha_assinatura(text), public.fc_codigo_criar(text, text, text), public.fc_codigo_confirmar(text, text, text),
 --     public.admin_assinaturas_duplicadas(text, text), public.fc_evento_de_troca(), public.assinatura_chaves_derrubar(),
---     public.fc_tem_outra_assinatura(text, text), public.fc_assinaturas_vivas(text);
+--     public.fc_pagou_depois_da_troca(), public.fc_assinatura_trocada(text, text), public.fc_tem_outra_assinatura(text, text), public.fc_assinaturas_vivas(text);
 --   DROP TABLE IF EXISTS public.assinatura_codigos, public.assinatura_chaves;

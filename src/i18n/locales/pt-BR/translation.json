@@ -921,7 +921,7 @@
     "ate": "Vale até {{data}}.",
     "semFim": "Seu acesso não tem data para acabar.",
     "renova_sim": "Renova sozinho no cartão.",
-    "renova_pix": "Não renova sozinho: perto do fim, chega uma cobrança para você pagar.",
+    "renova_pix": "Renova sozinho se você autorizou o Pix Automático no seu banco. Se não, chega uma cobrança perto do fim.",
     "renova_nao": "Não renova sozinho. O acesso continua até essa data.",
     "renova_nao_sei": "Não conseguimos ver aqui se ele renova sozinho. Pergunte para a gente no WhatsApp.",
     "confirmar": "Confirme que é você",

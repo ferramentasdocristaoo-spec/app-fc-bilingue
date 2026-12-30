@@ -29,11 +29,12 @@ const MinhaAssinaturaPage = () => {
   const timer = useRef<number>();
   const rodada = useRef(0);
 
-  const carregar = useCallback(async (): Promise<boolean> => {
+  const carregar = useCallback(async (minha: number): Promise<boolean> => {
     if (!email) return true;
     try {
       const [a, d] = await Promise.all([lerAcesso(email), lerDetalhe(email).catch(() => undefined)]);
-      if (!vivo.current) return true;
+      // Resposta atrasada de uma rodada antiga não cobre a mais nova.
+      if (!vivo.current || minha !== rodada.current) return true;
       setAcesso(a);
       if (d !== undefined) setDetalhe(d);
       setFalhou(false);
@@ -41,7 +42,7 @@ const MinhaAssinaturaPage = () => {
       if (antes && mudou(antes, a)) { limparCheckout(); setNovo(true); return true; }
       return !antes;
     } catch {
-      if (vivo.current) setFalhou(true);
+      if (vivo.current && minha === rodada.current) setFalhou(true);
       return false;
     }
   }, [email]);
@@ -51,7 +52,7 @@ const MinhaAssinaturaPage = () => {
     const minha = ++rodada.current;
     window.clearTimeout(timer.current);
     for (let i = 0; i < VEZES; i++) {
-      const pronto = await carregar();
+      const pronto = await carregar(minha);
       if (!vivo.current || minha !== rodada.current) return;
       if (pronto || !email || !checkoutAberto(email)) break;
       setEspera(true);

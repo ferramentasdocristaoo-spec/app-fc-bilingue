@@ -88,5 +88,5 @@ export function checkoutAberto(email: string): Aberto | null {
   const a = ler<Aberto>(ABERTO_KEY);
   return a && a.email === email && Date.now() - a.em < VALE_MS ? a : null;
 }
-/** O pagamento já entrou? A validade andou para a frente. */
-export const mudou = (antes: Aberto, agora: Acesso) => Date.parse(agora.expiresAt ?? "") > (Date.parse(antes.expiresAt ?? "") || 0);
+/** O pagamento já entrou? Outro plano e validade maior (só a validade maior pode ser a renovação do plano de sempre). */
+export const mudou = (antes: Aberto, agora: Acesso) => agora.plano !== antes.plano && Date.parse(agora.expiresAt ?? "") > (Date.parse(antes.expiresAt ?? "") || 0);
