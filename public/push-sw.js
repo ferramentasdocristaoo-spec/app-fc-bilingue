@@ -39,3 +39,19 @@ self.addEventListener("notificationclick", (e) => {
     await contar; // o SW só pode encerrar depois de avisar o toque
   })());
 });
+
+// Versão nova do app (29/12/2026). Ao instalar, pergunta às telas abertas se alguma quer segurar a troca. A versão
+// nova do app responde "espera" (ela mesma troca na hora certa: src/lib/atualizacao.ts). As antigas não sabem
+// responder: aí troca direto, como sempre foi, para ninguém ficar preso.
+self.addEventListener("install", (e) => {
+  e.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const respostas = janelas.map((j) => new Promise((ok) => {
+      const canal = new MessageChannel();
+      canal.port1.onmessage = (m) => ok(m.data === "espera");
+      setTimeout(() => ok(false), 1500);
+      j.postMessage({ tipo: "versao-nova?" }, [canal.port2]);
+    }));
+    if (!(await Promise.all(respostas)).some(Boolean)) await self.skipWaiting();
+  })());
+});

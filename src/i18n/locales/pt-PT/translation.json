@@ -903,5 +903,11 @@
       "textoAndroid": "Toque no ícone da seta para baixo, no topo do ecrã. Se não aparecer, abra o menu ⋮ do navegador e toque em “Instalar aplicação”. A app abre com um toque, como as outras.",
       "textoComputador": "No telemóvel, abra a app e toque em “{{install}}” para a pôr no ecrã principal. No computador, a opção está em {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "Nova versão: atualizar",
+    "updating": "A atualizar…",
+    "failed": "Este ecrã não abriu. Atualize a aplicação para continuar.",
+    "reload": "Atualizar"
   }
 }

@@ -903,5 +903,11 @@
       "textoAndroid": "Tippen Sie oben auf das Symbol mit dem Pfeil nach unten. Wenn es fehlt, öffnen Sie das Browsermenü ⋮ und tippen Sie auf „App installieren“. Die App öffnet sich mit einem Tippen, wie jede andere.",
       "textoComputador": "Öffnen Sie die App auf dem Handy und tippen Sie auf „{{install}}“, um sie auf den Startbildschirm zu legen. Am Computer finden Sie die Option unter {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "Neue Version: aktualisieren",
+    "updating": "Wird aktualisiert…",
+    "failed": "Diese Seite wurde nicht geöffnet. Aktualisiere die App, um fortzufahren.",
+    "reload": "Aktualisieren"
   }
 }

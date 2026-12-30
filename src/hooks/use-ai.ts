@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
+import { iniciarTrabalho } from "@/lib/atualizacao";
 import { ACAO_DA_IA, registrarUso } from "@/lib/uso";
 
 type AiAction = "gerar-esboco" | "raio-x" | "devocional" | "garimpo" | "nomes";
@@ -14,6 +15,7 @@ export function useAi() {
   const callAi = async (action: AiAction, payload: Record<string, string>) => {
     setLoading(true);
     setFailed(false);
+    const terminar = iniciarTrabalho();
     try {
       const { data, error } = await supabase.functions.invoke("ai-assistant", {
         body: { action, payload: { ...payload, lang: i18n.language } },
@@ -33,6 +35,7 @@ export function useAi() {
       setFailed(true);
       return null;
     } finally {
+      terminar();
       setLoading(false);
     }
   };

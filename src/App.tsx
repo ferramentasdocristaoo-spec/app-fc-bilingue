@@ -22,7 +22,6 @@ import PulpitoPage from "./pages/PulpitoPage.tsx";
 import BibliaPage from "./pages/BibliaPage.tsx";
 import LoginPage from "./pages/LoginPage.tsx";
 import AccessDeniedPage from "./pages/AccessDeniedPage.tsx";
-import AdminPage from "./pages/AdminPage.tsx";
 import LivrariaPage from "./pages/LivrariaPage.tsx";
 import ColecaoPage from "./pages/ColecaoPage.tsx";
 import LeitorPage from "./pages/LeitorPage.tsx";
@@ -31,8 +30,20 @@ import JornadaLivroPage from "./pages/JornadaLivroPage.tsx";
 import JornadaCapituloPage from "./pages/JornadaCapituloPage.tsx";
 import JornadaFontesPage from "./pages/JornadaFontesPage.tsx";
 import { Loader2 } from "lucide-react";
+import { lazy, Suspense } from "react";
+import { AvisoVersao } from "@/components/AvisoVersao";
+import { FalhaTela } from "@/components/FalhaTela";
+
+// O Admin vem em pedaço separado para o pacote principal ficar dentro do limite do cache offline (2 MiB).
+const AdminPage = lazy(() => import("./pages/AdminPage.tsx"));
 
 const queryClient = new QueryClient();
+
+const Carregando = () => (
+  <div className="min-h-screen flex items-center justify-center bg-background">
+    <Loader2 className="w-8 h-8 animate-spin text-primary" />
+  </div>
+);
 
 const ProtectedRoutes = () => {
   const { email, loading, denied, clearDenied } = useAuth();
@@ -43,17 +54,13 @@ const ProtectedRoutes = () => {
   if (isAdminRoute) {
     return (
       <Routes>
-        <Route path="/fc-control-panel" element={<AdminPage />} />
+        <Route path="/fc-control-panel" element={<Suspense fallback={<Carregando />}><AdminPage /></Suspense>} />
       </Routes>
     );
   }
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <Loader2 className="w-8 h-8 animate-spin text-primary" />
-      </div>
-    );
+    return <Carregando />;
   }
 
   // Assinatura vencida ou e-mail bloqueado: tela de renovar antes do login.
@@ -101,8 +108,9 @@ const App = () => (
             <Toaster />
             <Sonner />
             <LiberarIdiomaDialog />
+            <AvisoVersao />
             <BrowserRouter>
-              <ProtectedRoutes />
+              <FalhaTela><ProtectedRoutes /></FalhaTela>
             </BrowserRouter>
           </TooltipProvider>
         </AuthProvider>

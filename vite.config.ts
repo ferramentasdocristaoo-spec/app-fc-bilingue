@@ -2,6 +2,12 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { VitePWA } from "vite-plugin-pwa";
+import { execSync } from "node:child_process";
+
+// Versão mostrada no Admin e comparada com /versao.json (o que está no ar). FC_VERSAO só para teste.
+const git = () => { try { return execSync("git rev-parse --short HEAD", { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return "local"; } };
+const EM = new Date().toISOString();
+const VERSAO = process.env.FC_VERSAO || `${git()}-${EM.slice(2, 16).replace(/\D/g, "")}`;
 
 export default defineConfig(() => ({
   build: {
@@ -14,18 +20,28 @@ export default defineConfig(() => ({
       overlay: false,
     },
   },
+  define: { __FC_VERSAO__: JSON.stringify(VERSAO), __FC_VERSAO_EM__: JSON.stringify(EM) },
   plugins: [
     react(),
+    {
+      name: "fc-versao",
+      apply: "build",
+      generateBundle() { this.emitFile({ type: "asset", fileName: "versao.json", source: JSON.stringify({ id: VERSAO, em: EM }) }); },
+    },
     VitePWA({
-      registerType: "autoUpdate",
+      // "prompt" = a versão nova espera o app liberar (src/lib/atualizacao.ts), para não trocar arquivos no meio do uso.
+      // Quem ainda está numa versão antiga (que não sabe responder) passa direto: ver public/push-sw.js.
+      registerType: "prompt",
+      injectRegister: false,
       devOptions: {
         enabled: false,
       },
       includeAssets: ["favicon.ico", "pwa-icon-192.png", "pwa-icon-512.png", "pwa-icon-maskable-512.png", "apple-touch-icon.png", "logo-fc-claro-192.png", "logo-fc-claro-512.png"],
       workbox: {
+        clientsClaim: true,
         navigateFallbackDenylist: [/^\/~oauth/],
         // Notificações push (21/11/2026): o sw.js do PWA importa os eventos push/notificationclick.
-        // Cache e atualização automática continuam iguais (ver public/push-sw.js).
+        // O cache continua igual (ver public/push-sw.js).
         importScripts: ["/push-sw.js"],
         // Fontes auto-hospedadas (só latin/latin-ext) entram no precache para uso offline
         globPatterns: ["**/*.{js,wasm,css,html}", "**/*latin*.woff2"],

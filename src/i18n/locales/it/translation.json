@@ -903,5 +903,11 @@
       "textoAndroid": "Tocca l'icona con la freccia in giù, in alto. Se non la vedi, apri il menu ⋮ del browser e tocca “Installa app”. L'app si apre con un tocco, come le altre.",
       "textoComputador": "Sul telefono, apri l'app e tocca “{{install}}” per metterla nella schermata Home. Sul computer, l'opzione è in {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "Nuova versione: aggiorna",
+    "updating": "Aggiornamento…",
+    "failed": "Questa schermata non si è aperta. Aggiorna l'app per continuare.",
+    "reload": "Aggiorna"
   }
 }

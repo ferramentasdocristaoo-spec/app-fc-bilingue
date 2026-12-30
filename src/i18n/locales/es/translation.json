@@ -903,5 +903,11 @@
       "textoAndroid": "Toca el ícono de la flecha hacia abajo, arriba en la pantalla. Si no aparece, abre el menú ⋮ del navegador y toca “Instalar aplicación”. La app se abre con un toque, como las demás.",
       "textoComputador": "En el celular, abre la app y toca “{{install}}” para dejarla en la pantalla de inicio. En la computadora, la opción está en {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "Nueva versión: actualizar",
+    "updating": "Actualizando…",
+    "failed": "Esta pantalla no se abrió. Actualiza la app para continuar.",
+    "reload": "Actualizar"
   }
 }

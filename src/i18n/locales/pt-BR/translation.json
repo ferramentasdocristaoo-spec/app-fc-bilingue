@@ -903,5 +903,11 @@
       "textoAndroid": "Toque no ícone de seta para baixo, no alto da tela. Se ele não aparecer, abra o menu ⋮ do navegador e toque em “Instalar aplicativo”. O app abre com um toque, como os outros.",
       "textoComputador": "No celular, abra o app e toque em “{{install}}” para deixá-lo na tela inicial. No computador, a opção fica em {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "Nova versão: atualizar",
+    "updating": "Atualizando…",
+    "failed": "Esta tela não abriu. Atualize o app para continuar.",
+    "reload": "Atualizar"
   }
 }

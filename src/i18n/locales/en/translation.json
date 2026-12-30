@@ -903,5 +903,11 @@
       "textoAndroid": "Tap the down-arrow icon at the top of the screen. If you don't see it, open the browser menu ⋮ and tap “Install app”. The app opens with one tap, like any other.",
       "textoComputador": "On your phone, open the app and tap “{{install}}” to add it to the home screen. On a computer, the option is in {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "New version: update",
+    "updating": "Updating…",
+    "failed": "This screen didn't open. Update the app to continue.",
+    "reload": "Update"
   }
 }

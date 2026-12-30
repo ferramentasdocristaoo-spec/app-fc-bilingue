@@ -903,5 +903,11 @@
       "textoAndroid": "Touchez l'icône de flèche vers le bas, en haut de l'écran. Si elle n'apparaît pas, ouvrez le menu ⋮ du navigateur et touchez « Installer l'application ». L'app s'ouvre d'un toucher, comme les autres.",
       "textoComputador": "Sur le téléphone, ouvrez l'app et touchez « {{install}} » pour la mettre sur l'écran d'accueil. Sur ordinateur, l'option se trouve dans {{ajustes}}."
     }
+  },
+  "update": {
+    "available": "Nouvelle version : mettre à jour",
+    "updating": "Mise à jour…",
+    "failed": "Cet écran ne s'est pas ouvert. Mettez l'application à jour pour continuer.",
+    "reload": "Mettre à jour"
   }
 }
