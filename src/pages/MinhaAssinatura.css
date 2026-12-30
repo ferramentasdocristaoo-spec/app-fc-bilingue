@@ -1,5 +1,5 @@
 /* Minha assinatura: corpo de 17 px ou mais, toque de 48 px ou mais, uma coluna no celular. */
-.massin { display: grid; gap: 28px; font: 400 1.0625rem/1.6 var(--font-ui); color: hsl(var(--ink)); }
+.massin { display: grid; max-width: 44rem; gap: 28px; font: 400 1.0625rem/1.6 var(--font-ui); color: hsl(var(--ink)); }
 .massin h2 { margin: 0 0 8px; font: 600 1.375rem/1.25 var(--font-display); }
 .massin p { margin: 0; overflow-wrap: anywhere; }
 .massin-cartao { padding: 20px; border: 1px solid hsl(var(--rule)); border-radius: 16px; background: hsl(var(--card)); }
@@ -17,7 +17,6 @@
 .massin-planos a:focus-visible, .massin input:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .massin-planos li:last-child a { border-width: 2.5px; }
 .massin-nome { font-weight: 700; }
-.massin-nome svg { display: inline; width: 18px; height: 18px; margin-left: 8px; vertical-align: -2px; color: hsl(var(--gold-ink)); }
 .massin-preco { font-size: 1.25rem; font-weight: 700; white-space: nowrap; }
 .massin-mes { grid-column: 1 / -1; color: hsl(var(--ink-2)); }
 .massin-aviso { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 14px; background: hsl(var(--gold-soft) / .45); font-weight: 600; }

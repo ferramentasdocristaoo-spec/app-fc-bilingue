@@ -9,7 +9,7 @@ import { ThemeProvider } from "../../src/hooks/use-theme";
 import { FontSizeProvider } from "../../src/hooks/use-font-size";
 import DashboardLayout from "../../src/components/DashboardLayout";
 import MinhaAssinaturaPage from "../../src/pages/MinhaAssinaturaPage";
-import { FinanceiroView } from "../../src/components/admin/receita/FinanceiroView";
+import ReceitaSection from "../../src/components/admin/receita/ReceitaSection";
 import { pagar, usarCaso, type Caso } from "./supabase-falso";
 import "../../src/components/admin/AdminShell.css";
 import "../../src/styles/fonts.css";
@@ -37,7 +37,7 @@ function Previa() {
       <style>{css}</style>
       <div className="pv"><span>DADOS DE EXEMPLO</span><select aria-label="Situação" value={caso} onChange={(e) => escolher(e.target.value as Caso)}>{NOMES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></div>
       <div className="pv-corpo" key={caso}>
-        {caso === "financeiro" ? <div className="adm-root"><main className="adm-main" style={{ padding: 16, maxWidth: 900, margin: "0 auto" }}><FinanceiroView creds={{ _admin_email: "", _admin_password: "" }} onUnauthorized={() => {}} abrirCliente={() => {}} onIr={() => {}} /></main></div>
+        {caso === "financeiro" ? <div className="adm-root"><main className="adm-main" style={{ padding: 16, maxWidth: 900, margin: "0 auto" }}><ReceitaSection creds={{ _admin_email: "", _admin_password: "" }} sessao sub="receita" clienteEmail="" onUnauthorized={() => {}} abrirCliente={() => {}} onIr={() => {}} /></main></div>
           : <MemoryRouter initialEntries={["/minha-assinatura"]}><Routes><Route element={<DashboardLayout />}><Route path="/minha-assinatura" element={<MinhaAssinaturaPage />} /><Route path="*" element={<p style={{ padding: 24, fontSize: 18 }}>Nesta prévia só a tela Minha assinatura funciona. Abra o menu e toque nela.</p>} /></Route></Routes></MemoryRouter>}
       </div>
     </>

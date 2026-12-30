@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, ExternalLink, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { useAuth } from "@/hooks/use-auth";
 import { WHATSAPP_PADRAO } from "../../supabase/functions/_shared/email/modelos";
@@ -107,8 +107,6 @@ const MinhaAssinaturaPage = () => {
               {detalhe && acesso.expiresAt && <p>{t(`assinatura.renova_${detalhe.renova}`)}</p>}
             </section>
 
-            {acesso.expiresAt && !detalhe && <Confirmar email={email} idioma={idioma} precisa={lista === null} aoConfirmar={() => void acompanhar()} />}
-
             {lista && lista.length > 0 && (
               <section aria-labelledby="massin-mudar">
                 <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
@@ -117,7 +115,7 @@ const MinhaAssinaturaPage = () => {
                   {lista.map((o) => (
                     <li key={o.meses}>
                       <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={() => { setNovo(false); marcarCheckout(email, acesso); }}>
-                        <span className="massin-nome">{t("assinatura.mudarPara", { meses: o.meses })}<ExternalLink aria-hidden="true" /></span>
+                        <span className="massin-nome">{t("assinatura.mudarPara", { meses: o.meses })}</span>
                         <span className="massin-preco">{dinheiro(o.valor, o.moeda)}</span>
                         <span className="massin-mes">{t("assinatura.porMes", { valor: dinheiro(o.porMes, o.moeda) })}</span>
                       </a>
@@ -129,6 +127,8 @@ const MinhaAssinaturaPage = () => {
             )}
             {acesso.expiresAt && lista?.length === 0 && <p>{t("assinatura.maisLongo")}</p>}
             {detalhe && lista === null && <p>{t("assinatura.semProduto")}</p>}
+            {/* Fora do Brasil a lista só aparece depois disto; no Brasil, fica depois dos planos. */}
+            {acesso.expiresAt && !detalhe && <Confirmar email={email} idioma={idioma} precisa={lista === null} aoConfirmar={() => void acompanhar()} />}
             {ajuda}
           </>
         )}
