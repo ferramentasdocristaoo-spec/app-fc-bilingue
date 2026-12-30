@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Download, ExternalLink, Mail, MessageCircle, Search } from "lucide-react";
+import { Copy, Download, ExternalLink, Mail, MessageCircle, Search, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Esqueleto, Kpi, Vazio, fmt } from "../admin-ui";
-import { AvisoBruto, ErroCartao, Pill, Valores } from "./ReceitaComum";
+import { AvisoBruto, ErroCartao, Pill, Valores, type SubReceita } from "./ReceitaComum";
 import { ErroReceita, lerAssinantes, lerFaturas, lerUso, type Creds, type Falha, type FiltroFaturas, type PaginaFaturas } from "./receita-dados";
 import {
   csvDasFaturas, dataBr, diaBr, dinheiro, ehBrasil, ehInadimplente, faixaDeUso, haQuanto, linkParaPagar, linkWhatsapp, nomeForma, nomePlano, pagaAgora, porMoeda,
@@ -12,7 +12,7 @@ import {
 
 type Comum = { creds: Creds; onUnauthorized: () => void; abrirCliente: (email: string) => void };
 
-const falhaDe = (e: unknown, onUnauthorized: () => void): Falha => {
+export const falhaDe = (e: unknown, onUnauthorized: () => void): Falha => {
   const f = e instanceof ErroReceita ? e.tipo : "rede";
   if (f === "acesso") onUnauthorized();
   return f;
@@ -24,7 +24,7 @@ async function copiar(texto: string, aviso: string) {
 }
 
 /** Lista de assinantes (Mensalidades, Inadimplentes e Uso leem a mesma, guardada 2 min). */
-function useAssinantes({ creds, onUnauthorized }: Comum) {
+export function useAssinantes({ creds, onUnauthorized }: Comum) {
   const [lista, setLista] = useState<Assinante[] | null>(null);
   const [falha, setFalha] = useState<Falha | null>(null);
   const [tentativa, setTentativa] = useState(0);
@@ -46,7 +46,7 @@ const Busca = ({ valor, onChange, rotulo }: { valor: string; onChange: (v: strin
   </label>
 );
 
-const Pessoa = ({ a, onAbrir }: { a: { email: string; nome: string | null }; onAbrir: () => void }) => (
+export const Pessoa = ({ a, onAbrir }: { a: { email: string; nome: string | null }; onAbrir: () => void }) => (
   <button type="button" className="adm-rc-pessoa" onClick={onAbrir} aria-label={`Abrir a ficha de ${a.nome || a.email}`}>
     <b>{a.nome || a.email}</b>{a.nome && <small>{a.email}</small>}
   </button>
@@ -143,10 +143,10 @@ export function FaturasView(c: Comum) {
 
   return (
     <div>
-      <div className="adm-chips adm-rc-filtros" role="group" aria-label="Situação da fatura">
-        {FILTROS_STATUS.map(([k, r]) => <button key={k} type="button" className="adm-chip" aria-pressed={status === k} onClick={() => setStatus(k)}>{r}</button>)}
-      </div>
       <div className="adm-rc-linha">
+        <label className="adm-rc-sel"><span>Situação</span>
+          <select value={status} onChange={(e) => setStatus(e.target.value)}>{FILTROS_STATUS.map(([k, r]) => <option key={k} value={k}>{r}</option>)}</select>
+        </label>
         <label className="adm-rc-sel"><span>Período</span>
           <select value={periodo} onChange={(e) => setPeriodo(e.target.value)}>{PERIODOS.map(([k, r]) => <option key={k} value={k}>{r}</option>)}</select>
         </label>
@@ -195,6 +195,23 @@ export function FaturasView(c: Comum) {
 }
 
 // ---------------------------------------------------------------------------------------------------
+// Clientes (mensalidades + inadimplentes, com filtro)
+// ---------------------------------------------------------------------------------------------------
+
+export function ClientesView({ devendo, onIr, ...c }: Comum & { devendo: boolean; onIr: (s: SubReceita) => void }) {
+  return (
+    <div>
+      <div className="adm-fin-duas" role="group" aria-label="Quais clientes">
+        <button type="button" aria-pressed={!devendo} onClick={() => onIr("receita-clientes")}>Mensalidades</button>
+        <button type="button" aria-pressed={devendo} onClick={() => onIr("receita-inadimplentes")}>Inadimplentes</button>
+      </div>
+      {devendo ? <InadimplentesView {...c} /> : <MensalidadesView {...c} />}
+      <button type="button" className="adm-chip adm-fin-ficha" onClick={() => onIr("receita-cliente")}><UserRound aria-hidden="true" />Abrir a ficha pelo e-mail</button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------
 // Mensalidades
 // ---------------------------------------------------------------------------------------------------
 
@@ -221,10 +238,11 @@ export function MensalidadesView(c: Comum) {
 
   return (
     <div>
-      <div className="adm-chips adm-rc-filtros" role="group" aria-label="Situação">
-        {FILTROS_SITUACAO.map(([k, r]) => <button key={k} type="button" className="adm-chip" aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{r}{lista ? ` · ${fmt(conta(k))}` : ""}</button>)}
-      </div>
-      <div className="adm-rc-linha"><Busca valor={busca} onChange={setBusca} rotulo="Buscar por nome ou e-mail" /></div>
+      <div className="adm-rc-linha">
+        <label className="adm-rc-sel"><span>Mostrar</span>
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>{FILTROS_SITUACAO.map(([k, r]) => <option key={k} value={k}>{r}{lista ? ` (${fmt(conta(k))})` : ""}</option>)}</select>
+        </label>
+        <Busca valor={busca} onChange={setBusca} rotulo="Buscar por nome ou e-mail" /></div>
       {falha ? <ErroCartao falha={falha} onTentar={recarregar} /> : !lista ? <div className="adm-card"><Esqueleto linhas={5} /></div> : vistos.length === 0 ? (
         <div className="adm-card"><Vazio tipo={b ? "busca" : "sem-dados"} titulo={b ? "Ninguém com essa busca" : "Ninguém nesta situação"}
           texto={filtro === "pagando" && !b ? "Quem paga aparece aqui depois do primeiro pagamento registrado pelo webhook novo (ou da importação)." : undefined} /></div>

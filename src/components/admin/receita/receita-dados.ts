@@ -2,9 +2,10 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Assinante, Cobranca, Resumo } from "./receita-util";
 import type { Consumo } from "./receita-consumo";
+import type { Cotacao, Financeiro, Gasto } from "./financeiro-util";
 
 export type Creds = { _admin_email: string; _admin_password: string };
-export type Falha = "acesso" | "sem_sql" | "rede" | "tentativas";
+export type Falha = "acesso" | "sem_sql" | "rede" | "tentativas" | "invalido" | "limite";
 
 export class ErroReceita extends Error {
   constructor(public tipo: Falha) { super(tipo); }
@@ -19,6 +20,8 @@ function falhaDe(error: NonNullable<Resposta["error"]>): ErroReceita {
   const msg = `${error.code ?? ""} ${error.message ?? ""}`;
   if (/unauthorized/i.test(msg)) return new ErroReceita("acesso");
   if (/PGRST202|42883|does not exist|Could not find the function/i.test(msg)) return new ErroReceita("sem_sql");
+  if (/gasto_invalido/.test(msg)) return new ErroReceita("invalido");
+  if (/gasto_limite/.test(msg)) return new ErroReceita("limite");
   return new ErroReceita("rede");
 }
 
@@ -106,3 +109,40 @@ export const textoDaFalha = (f: Falha) =>
 
 /** Consumo da pessoa (etapa 2, migração 20261228010000). Sem o SQL: ErroReceita("sem_sql") e a ficha segue sem a aba. */
 export const lerConsumo = (c: Creds, email: string) => chamar<Consumo>("admin_receita_consumo", { ...c, _email: email });
+
+// ---------- Financeiro (migração 20261230010000) ----------
+/** null = o banco ainda não tem a migração do Financeiro (a tela segue com o que já existe e avisa). */
+export async function lerFinanceiro(c: Creds): Promise<Financeiro | null> {
+  try { return await chamar<Financeiro>("admin_financeiro", c); }
+  catch (e) { if (e instanceof ErroReceita && e.tipo === "sem_sql") return null; throw e; }
+}
+/** `aPartirDe`: gasto de todo mês muda só daquele mês em diante (os meses passados ficam como estavam). */
+export const salvarGasto = (c: Creds, g: Omit<Gasto, "termina_em">, aPartirDe: string | null = null, novoId: string | null = null) =>
+  chamar<string>("admin_gasto_salvar", { ...c, _gasto: g, _a_partir_de: aPartirDe, _novo_id: novoId });
+export const apagarGasto = (c: Creds, id: string, parar: boolean) => chamar<boolean>("admin_gasto_apagar", { ...c, _id: id, _parar: parar });
+
+const K_COTACAO = "fc-cotacao";
+const lerGuardada = (): (Cotacao & { em: number }) | null => {
+  try { const x = JSON.parse(localStorage.getItem(K_COTACAO) ?? "null"); return x?.emReais?.USD && x?.data ? x : null; } catch { return null; }
+};
+/**
+ * Cotação de referência do Banco Central Europeu (Frankfurter: gratuita, sem cadastro, nada do cliente é enviado).
+ * Guarda 6 h; sem internet usa a guardada até 7 dias (a data aparece na tela). Falhou = null: a tela mostra só por moeda.
+ */
+export async function lerCotacao(): Promise<Cotacao | null> {
+  const g = lerGuardada();
+  if (g && Date.now() - g.em < 6 * 3_600_000) return g;
+  try {
+    const corta = new AbortController();
+    const t = setTimeout(() => corta.abort(), 8000);
+    const r = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=BRL,USD,GBP", { signal: corta.signal, referrerPolicy: "no-referrer" }).finally(() => clearTimeout(t));
+    const { date, rates } = (await r.json()) as { date: string; rates: Record<string, number> };
+    const [brl, usd, gbp] = [rates.BRL, rates.USD, rates.GBP].map(Number);
+    if (!r.ok || !/^\d{4}-\d{2}-\d{2}$/.test(date) || ![brl, usd, gbp].every((x) => x > 0)) throw new Error("cotacao");
+    const nova = { data: date, emReais: { EUR: brl, USD: brl / usd, GBP: brl / gbp }, em: Date.now() };
+    try { localStorage.setItem(K_COTACAO, JSON.stringify(nova)); } catch { /* só nesta tela */ }
+    return nova;
+  } catch {
+    return g && Date.now() - g.em < 7 * 86_400_000 ? g : null;
+  }
+}

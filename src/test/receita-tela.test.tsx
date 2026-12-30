@@ -15,6 +15,9 @@ let vazio = false;
 let semSql = false;
 let semConsumo = false;
 let antes = false;
+let semFin = false;
+const COT = { date: "2026-12-29", rates: { BRL: 6, USD: 1.2, GBP: 0.8 } }; // US$ 1 = R$ 5 · € 1 = R$ 6
+const cotacao = vi.fn();
 
 function responder() {
   rpc.mockImplementation(async (nome: string, args: Record<string, unknown>) => {
@@ -26,6 +29,9 @@ function responder() {
       case "admin_receita_uso": return { data: EX.uso(vazio), error: null };
       case "admin_receita_cliente": return { data: EX.ficha(args._email), error: null };
       case "admin_receita_consumo": return semConsumo ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: EX.consumo(args._email, antes), error: null };
+      case "admin_financeiro": return semFin ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: EX.financeiro(vazio), error: null };
+      case "admin_gasto_salvar": return { data: EX.gastoSalvar(args), error: null };
+      case "admin_gasto_apagar": return { data: EX.gastoApagar(args), error: null };
       default: return { data: null, error: { message: "?" } };
     }
   });
@@ -35,21 +41,120 @@ const abrir = (sub: SubReceita, extra: Partial<{ sessao: boolean; abrirCliente: 
   render(<ReceitaSection creds={creds} sessao={extra.sessao ?? true} sub={sub} onIr={extra.onIr ?? vi.fn()} onUnauthorized={vi.fn()} clienteEmail={extra.clienteEmail ?? ""} abrirCliente={extra.abrirCliente ?? vi.fn()} />);
 
 describe("setor Receita do Admin", () => {
-  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; semConsumo = false; antes = false; responder(); window.scrollTo = vi.fn(); });
+  beforeEach(() => { rpc.mockReset(); vazio = false; semSql = false; semConsumo = false; antes = false; semFin = false; EX.zerarGastos(); localStorage.clear(); cotacao.mockReset().mockResolvedValue({ ok: true, json: async () => COT }); vi.stubGlobal("fetch", cotacao); responder(); window.scrollTo = vi.fn(); });
 
-  it("Resumo: responde 'está tudo em dia?' antes do detalhe e mostra cada moeda separada", async () => {
+  const cartao = (nome: RegExp) => screen.getByRole("region", { name: nome });
+
+  it("Este mês: entrou, gastou e sobrou, com total aproximado em reais e cada moeda à vista", async () => {
+    abrir("receita");
+    await screen.findByRole("heading", { name: "Financeiro" });
+    const mes = within(await screen.findByRole("region", { name: /^Este mês/ }));
+    // Entrou: 4870,30 − 49,90 + 239,70×5 + 128,70×6 = 6.791,10
+    expect(mes.getByText("≈ R$ 6.791,10")).toBeInTheDocument();
+    expect(mes.getByText("R$ 4.820,40 · € 128,70 · US$ 239,70")).toBeInTheDocument();
+    expect(mes.getByText(/já sem R\$ 49,90 de reembolso/)).toBeInTheDocument();
+    // Gastou: 1450 + 212,40 + 59,90 + (25 + IA 5,26)×5 = 1.873,60
+    expect(mes.getByText("≈ R$ 1.873,60")).toBeInTheDocument();
+    expect(mes.getByText(/US\$ 5,26 de IA \(estimativa\)/)).toBeInTheDocument();
+    expect(mes.getByText("≈ R$ 4.917,50")).toBeInTheDocument();
+    expect(mes.getByText(/Cotação de 29\/12\/2026: € 1,00 = R\$ 6,00 · US\$ 1,00 = R\$ 5,00/)).toBeInTheDocument();
+  });
+
+  it("Mês que vem: separa quem renova sozinho de quem depende, abre a lista e deixa o risco fora da conta", async () => {
+    const abrirCliente = vi.fn();
+    abrir("receita", { abrirCliente });
+    await screen.findByRole("region", { name: /^Mês que vem/ });
+    const prox = within(cartao(/^Mês que vem/));
+    expect(prox.getByText(/Venda nova não entra nesta conta/)).toBeInTheDocument();
+    expect(prox.getByText("Renova sozinho")).toBeInTheDocument();
+    expect(prox.getByText("Depende de o cliente renovar")).toBeInTheDocument();
+    expect(prox.getByText(/3 pessoas atrasadas ou suspensas\. Fora da conta acima/)).toBeInTheDocument();
+    fireEvent.click(prox.getByRole("button", { name: "Abrir a ficha de Ana Exemplo" }));
+    expect(abrirCliente).toHaveBeenCalledWith("ana.exemplo@exemplo.com");
+    // Quem cancelou não aparece na previsão.
+    expect(prox.queryByText("Marta Protótipo")).not.toBeInTheDocument();
+  });
+
+  it("Sem cotação: nunca soma moedas, mostra cada uma e um gráfico por moeda", async () => {
+    cotacao.mockRejectedValue(new Error("sem internet"));
+    abrir("receita");
+    const mes = within(await screen.findByRole("region", { name: /^Este mês/ }));
+    expect(mes.getByText("R$ 4.820,40")).toBeInTheDocument();
+    expect(mes.getAllByText("US$ 239,70").length).toBeGreaterThan(0);
+    expect(mes.getByText(/Não deu para buscar a cotação/)).toBeInTheDocument();
+    expect(screen.queryByText(/≈/)).not.toBeInTheDocument();
+    expect(screen.getByText("Em EUR")).toBeInTheDocument();
+  });
+
+  it("Gráfico: 6 meses para trás, o atual e 3 para a frente; mês antes do histórico não vira zero", async () => {
+    abrir("receita");
+    const g = within(await screen.findByRole("region", { name: /^Próximos meses/ }));
+    const cols = g.getAllByRole("button", { name: / de \d{4}: / });
+    expect(cols).toHaveLength(10);
+    expect(cols[9].getAttribute("aria-label")).toMatch(/previsto ≈\sR\$/);
+    fireEvent.click(cols[7]);
+    expect(cols[7]).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Mais números: tudo o que o Resumo antigo mostrava continua lá", async () => {
     const onIr = vi.fn();
     abrir("receita", { onIr });
+    const mais = (await screen.findByText("Mais números")).closest("details")!;
+    mais.open = true; fireEvent(mais, new Event("toggle"));
     expect(await screen.findByText("Quase: 3 pessoas estão com pagamento atrasado.")).toBeInTheDocument();
-    expect(screen.getByText("R$ 4.870,30")).toBeInTheDocument();
-    expect(screen.getAllByText("US$ 239,70").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("€ 128,70").length).toBeGreaterThan(0);
-    // Nada de soma entre moedas: nenhum valor "misturado".
-    expect(screen.queryByText(/5\.238/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Planos de 3, 6 e 12 meses entram divididos/)).toBeInTheDocument();
-    expect(screen.getAllByText(/brutos/).length).toBeGreaterThan(0);
+    for (const t of ["Recebido neste mês", "Receita mensal recorrente", "Assinantes pagando", "Previsto para receber", "Recebido por dia (últimos 30 dias)", "Por plano (30 dias)", "Por produto e idioma (30 dias)", "Fora da receita (aparecem separados)"]) expect(screen.getByText(t)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Ver inadimplentes/ }));
     expect(onIr).toHaveBeenCalledWith("receita-inadimplentes");
+  });
+
+  it("Migração do Financeiro ainda fora do banco: avisa e o resto continua funcionando", async () => {
+    semFin = true;
+    const { unmount } = abrir("receita");
+    expect(await screen.findByText(/Falta uma etapa no banco/)).toBeInTheDocument();
+    expect(within(cartao(/^Este mês/)).getAllByText("≈ R$ 6.791,10").length).toBeGreaterThan(0);
+    expect(within(cartao(/^Mês que vem/)).getByText("Renova sozinho")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Lançar gasto/ })).not.toBeInTheDocument();
+    unmount();
+    abrir("receita-gastos");
+    expect(await screen.findByText(/Os gastos ainda não estão ligados/)).toBeInTheDocument();
+  });
+
+  it("Gastos: lança, recusa valor inválido, muda só daqui para a frente e apaga com confirmação", async () => {
+    abrir("receita-gastos");
+    fireEvent.click(await screen.findByRole("button", { name: "Lançar gasto" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("maior que zero");
+    fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "1.234,56" } });
+    fireEvent.change(screen.getByLabelText("Observação (opcional)"), { target: { value: "Tráfego" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("R$ 1.234,56")).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith("admin_gasto_salvar", expect.objectContaining({ _gasto: expect.objectContaining({ valor: 1234.56, categoria: "anuncio", moeda: "BRL", todo_mes: false }), _a_partir_de: null }));
+    // Gasto de todo mês que começou antes: o padrão é valer deste mês em diante.
+    fireEvent.click(screen.getByRole("button", { name: /Editar Ferramenta de R\$ 59,90/ }));
+    expect(screen.getByLabelText(/os meses antes ficam iguais/)).toBeChecked();
+    fireEvent.change(screen.getByLabelText("Valor"), { target: { value: "79,90" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    expect(await screen.findByText("R$ 79,90")).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith("admin_gasto_salvar", expect.objectContaining({ _a_partir_de: expect.stringMatching(/^\d{4}-\d{2}-01$/), _novo_id: expect.any(String) }));
+    fireEvent.click(screen.getByRole("button", { name: /Editar Taxa/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Apagar" }));
+    expect(rpc).not.toHaveBeenCalledWith("admin_gasto_apagar", expect.anything());
+    fireEvent.click(screen.getByRole("button", { name: "Sim, apagar" }));
+    await screen.findByText("R$ 79,90");
+    expect(screen.queryByText("R$ 212,40")).not.toBeInTheDocument();
+  });
+
+  it("Menu com 5 opções; endereços antigos abrem dentro de Clientes", async () => {
+    const { unmount } = abrir("receita-clientes");
+    const menu = within(screen.getByRole("navigation", { name: "Financeiro" }));
+    expect(menu.getAllByRole("button").map((b) => b.textContent)).toEqual(["Resumo", "Faturas", "Clientes", "Gastos", "Uso"]);
+    expect(await screen.findByText("Ana Exemplo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Abrir a ficha pelo e-mail" })).toBeInTheDocument();
+    unmount();
+    abrir("receita-inadimplentes");
+    expect(screen.getByRole("button", { name: "Clientes" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Inadimplentes" })).toHaveAttribute("aria-pressed", "true");
+    await screen.findByText("Com pagamento atrasado");
   });
 
   it("login antigo por senha: a Receita pede a conta de admin e não chama o servidor", async () => {
@@ -59,7 +164,7 @@ describe("setor Receita do Admin", () => {
   });
 
   it("Resumo sem dados: estado vazio honesto, sem zeros", async () => {
-    vazio = true;
+    vazio = true; EX.zerarGastos(true);
     abrir("receita");
     expect(await screen.findByText("Ainda não há dados de pagamento")).toBeInTheDocument();
     expect(screen.queryByText("R$ 0,00")).not.toBeInTheDocument();
@@ -75,7 +180,7 @@ describe("setor Receita do Admin", () => {
     const abrirCliente = vi.fn();
     abrir("receita-faturas", { abrirCliente });
     expect(await screen.findByText(/faturas/, { selector: "p" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Recusadas" }));
+    fireEvent.change(screen.getByLabelText("Situação"), { target: { value: "recusada" } });
     await screen.findAllByText("Recusada");
     expect(rpc).toHaveBeenLastCalledWith("admin_receita_faturas", expect.objectContaining({ _status: "recusada" }));
     const linha = screen.getAllByRole("row")[1];

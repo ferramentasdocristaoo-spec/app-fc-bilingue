@@ -9,7 +9,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { toast } from "sonner";
 import {
   Loader2, LogIn, LogOut, KeyRound, Home, Users, Brain, ScrollText, BarChart3, Library, Map, BellRing, ArrowLeft, LayoutGrid, Sun, Moon, X, Mail,
-  Wallet, Receipt, CalendarClock, TriangleAlert, Activity, UserRound,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import logo from "@/assets/logo-pt.png";
@@ -27,7 +26,8 @@ import EmailSection from "@/components/admin/EmailSection";
 const FichaCliente = lazy(() => import("@/components/admin/receita/FichaCliente").then((m) => ({ default: m.FichaCliente })));
 import ReceitaSection from "@/components/admin/receita/ReceitaSection";
 import { esquecerChaveReceita } from "@/components/admin/receita/receita-dados";
-import type { SubReceita } from "@/components/admin/receita/ReceitaComum";
+import { menuDe, SUBS, type SubReceita } from "@/components/admin/receita/ReceitaComum";
+import { VersaoApp } from "@/components/admin/VersaoApp";
 import { Esqueleto, SectionHead } from "@/components/admin/admin-ui";
 import { emailAdminDaSessao, lembrarAdmin } from "@/hooks/use-is-admin";
 import "@/components/admin/AdminShell.css";
@@ -37,7 +37,7 @@ const SS_PASS = "fc-admin-pass";
 
 export type Tab = "dashboard" | "analytics" | "users" | "sermons" | "cache" | "livraria" | "jornada" | "notificacoes" | "email" | SubReceita;
 
-type NavItem = { id: Tab; label: string; curto: string; icon: LucideIcon; grupo: string; titulo: string; lede: string };
+type NavItem = { id: Tab; label: string; curto: string; icon: LucideIcon; grupo: string; titulo: string; lede: string; /** Endereço antigo que abre, mas não aparece no menu. */ oculto?: boolean };
 
 /* Painel no padrão do app novo (21/11/2026, Aoliabe): lateral azul-noite no computador; no celular,
    cabeçalho com a logo discreta + barra inferior igual à do app + folha "Mais". Só a apresentação mudou:
@@ -45,13 +45,8 @@ type NavItem = { id: Tab; label: string; curto: string; icon: LucideIcon; grupo:
 const NAV: NavItem[] = [
   { id: "dashboard", label: "Início", curto: "Início", icon: Home, grupo: "Painel", titulo: "Painel", lede: "" },
   { id: "analytics", label: "Análises", curto: "Análises", icon: BarChart3, grupo: "Painel", titulo: "Análises", lede: "Como o app está sendo usado: dias, horários, novos acessos e economia da IA." },
-  // Setor Receita (27/12/2026, Jafé): grupo próprio logo abaixo do Painel, com as sub-opções dentro.
-  { id: "receita", label: "Resumo", curto: "Receita", icon: Wallet, grupo: "Receita", titulo: "Receita", lede: "" },
-  { id: "receita-faturas", label: "Faturas", curto: "Faturas", icon: Receipt, grupo: "Receita", titulo: "Faturas", lede: "" },
-  { id: "receita-mensalidades", label: "Mensalidades", curto: "Mensalidades", icon: CalendarClock, grupo: "Receita", titulo: "Mensalidades", lede: "" },
-  { id: "receita-inadimplentes", label: "Inadimplentes", curto: "Inadimplentes", icon: TriangleAlert, grupo: "Receita", titulo: "Inadimplentes", lede: "" },
-  { id: "receita-uso", label: "Uso do app", curto: "Uso", icon: Activity, grupo: "Receita", titulo: "Uso do app", lede: "" },
-  { id: "receita-cliente", label: "Ficha do cliente", curto: "Ficha", icon: UserRound, grupo: "Receita", titulo: "Ficha do cliente", lede: "" },
+  // Financeiro (era "Receita"; refeito em 29/12/2026, Jafé). Os endereços #receita… continuam os mesmos.
+  ...SUBS.map((x) => ({ id: x.id, label: x.menu ?? x.titulo, curto: x.id === "receita" ? "Finanças" : x.titulo, icon: x.icon, grupo: "Financeiro", titulo: x.titulo, lede: "", oculto: !x.menu })),
   { id: "users", label: "Assinantes", curto: "Pessoas", icon: Users, grupo: "Pessoas", titulo: "Assinantes", lede: "Quem tem acesso ao app: buscar, liberar, bloquear e corrigir e-mail." },
   { id: "notificacoes", label: "Notificações", curto: "Avisos", icon: BellRing, grupo: "Pessoas", titulo: "Notificações", lede: "Escreva em português; o painel traduz para cada idioma e mostra a prévia antes de enviar." },
   { id: "email", label: "E-mail", curto: "E-mail", icon: Mail, grupo: "Pessoas", titulo: "E-mail", lede: "E-mails do FC pelo Resend: entrega das vendas, histórico com status e mensagens de atendimento." },
@@ -60,9 +55,11 @@ const NAV: NavItem[] = [
   { id: "sermons", label: "Esboços", curto: "Esboços", icon: ScrollText, grupo: "Conteúdo", titulo: "Esboços", lede: "" },
   { id: "cache", label: "Cache da IA", curto: "Cache", icon: Brain, grupo: "Conteúdo", titulo: "Cache da IA", lede: "Respostas guardadas para não pagar a IA duas vezes pela mesma pergunta." },
 ];
-// Celular: Receita em destaque na barra (a Jornada foi para o "Mais"). As sub-opções da Receita ficam dentro dela.
+// Celular: Financeiro em destaque na barra; as opções dele ficam dentro da tela.
 const BARRA: Tab[] = ["dashboard", "receita", "users", "notificacoes"];
-const ehReceita = (t: Tab) => t === "receita" || t.startsWith("receita-");
+const ehReceita = (t: Tab): t is SubReceita => t === "receita" || t.startsWith("receita-");
+/** Item do menu aceso nesta aba. */
+const aceso = (t: Tab): Tab => (ehReceita(t) ? menuDe(t) : t);
 const SS_CLIENTE = "fc-admin-receita-cliente";
 const TABS = NAV.map((n) => n.id);
 
@@ -339,7 +336,7 @@ const AdminPage = () => {
   };
 
   const grupos = [...new Set(NAV.map((n) => n.grupo))];
-  // As sub-opções da Receita não repetem no "Mais" (ficam dentro da Receita, na barra).
+  // As opções do Financeiro não repetem no "Mais" (ficam dentro dele, na barra).
   const mais = NAV.filter((n) => !BARRA.includes(n.id) && !ehReceita(n.id));
 
   return (
@@ -354,8 +351,8 @@ const AdminPage = () => {
           {grupos.map((g) => (
             <div key={g}>
               <p className="adm-side-group">{g}</p>
-              {NAV.filter((n) => n.grupo === g).map((item) => (
-                <button key={item.id} type="button" className="adm-side-item" aria-current={tab === item.id ? "page" : undefined} onClick={() => ir(item.id)}>
+              {NAV.filter((n) => n.grupo === g && !n.oculto).map((item) => (
+                <button key={item.id} type="button" className="adm-side-item" aria-current={aceso(tab) === item.id ? "page" : undefined} onClick={() => ir(item.id)}>
                   <item.icon aria-hidden="true" />{item.label}
                 </button>
               ))}
@@ -367,6 +364,7 @@ const AdminPage = () => {
           <button type="button" className="adm-side-item" onClick={toggleTheme}><TemaIcon aria-hidden="true" />{temaLabel}</button>
           {!sessaoEmail && <button type="button" className="adm-side-item" onClick={() => setPwOpen(true)}><KeyRound aria-hidden="true" />{t("admin.changePassword")}</button>}
           {!sessaoEmail && <button type="button" className="adm-side-item adm-side-danger" onClick={handleLogout}><LogOut aria-hidden="true" />{t("admin.logout")}</button>}
+          <VersaoApp classe="adm-side-item" classeTexto="adm-side-who" />
           {sessaoEmail && <p className="adm-side-who">Entrou pela conta {sessaoEmail}</p>}
         </div>
       </aside>
@@ -433,6 +431,7 @@ const AdminPage = () => {
             <p className="adm-sec">Ajustes</p>
             <Link to="/" className="adm-sheet-row"><ArrowLeft aria-hidden="true" />Voltar ao app</Link>
             <button type="button" className="adm-sheet-row" onClick={toggleTheme}><TemaIcon aria-hidden="true" />{temaLabel}</button>
+            <VersaoApp classe="adm-sheet-row" classeTexto="adm-kpi-hint adm-versao" />
             {!sessaoEmail && <button type="button" className="adm-sheet-row" onClick={() => { setMaisOpen(false); setPwOpen(true); }}><KeyRound aria-hidden="true" />{t("admin.changePassword")}</button>}
             {!sessaoEmail && <button type="button" className="adm-sheet-row is-danger" onClick={handleLogout}><LogOut aria-hidden="true" />{t("admin.logout")}</button>}
             {sessaoEmail && <p className="adm-kpi-hint" style={{ padding: "10px 6px 0", wordBreak: "break-all" }}>Entrou pela conta {sessaoEmail}</p>}

@@ -73,10 +73,10 @@ export function FichaCliente({ creds, email, onUnauthorized, onVoltar }: Props) 
     <button type="button" className="adm-rc-volta" onClick={onVoltar}><ChevronLeft aria-hidden="true" />Voltar para a lista</button>
   );
 
-  if (carregando) return <div className="adm-rc-ficha">{voltar}<div className="adm-card"><Esqueleto linhas={8} label="Abrindo a ficha" /></div></div>;
-  if (falha || !ficha) return <div className="adm-rc-ficha">{voltar}<ErroCartao falha={falha ?? "rede"} onTentar={() => setTentativa((n) => n + 1)} /></div>;
+  if (carregando) return <div className="adm-rc-ficha" data-editando>{voltar}<div className="adm-card"><Esqueleto linhas={8} label="Abrindo a ficha" /></div></div>;
+  if (falha || !ficha) return <div className="adm-rc-ficha" data-editando>{voltar}<ErroCartao falha={falha ?? "rede"} onTentar={() => setTentativa((n) => n + 1)} /></div>;
   if (!ficha.assinante && ficha.cobrancas.length === 0) {
-    return <div className="adm-rc-ficha">{voltar}<div className="adm-card"><Vazio tipo="busca" titulo="Nada encontrado" texto="Esse e-mail não tem acesso nem pagamento registrado." /></div></div>;
+    return <div className="adm-rc-ficha" data-editando>{voltar}<div className="adm-card"><Vazio tipo="busca" titulo="Nada encontrado" texto="Esse e-mail não tem acesso nem pagamento registrado." /></div></div>;
   }
   return <FichaConteudo ficha={ficha} consumo={consumo} falhaConsumo={falhaConsumo} aba={aba} setAba={setAba} voltar={voltar} titulo={titulo} creds={creds} onUnauthorized={onUnauthorized} />;
 }
@@ -103,7 +103,7 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
   const sessoesMes = consumo?.sessoes.d30 ?? 0;
 
   return (
-    <article className="adm-rc-ficha" aria-labelledby="rc-ficha-nome">
+    <article className="adm-rc-ficha" data-editando aria-labelledby="rc-ficha-nome">
       {voltar}
       <header className="adm-rc-fi-topo">
         <span className="adm-rc-av" aria-hidden="true">{(nome || ficha.email).trim().charAt(0).toUpperCase()}</span>

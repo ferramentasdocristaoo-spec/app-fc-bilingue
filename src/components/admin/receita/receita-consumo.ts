@@ -34,7 +34,7 @@ export const ORDEM_ACOES = ["esboco_montado", "esboco_salvo", "pdf_gerado", "ver
   "anotacao_salva", "promessa_garimpada", "nome_pesquisado", "mural_pedido", "mural_orou"];
 
 /** Ação do registro → ação da função de IA (para o custo do cost-map). */
-const IA_DA_ACAO: Record<string, string> = {
+export const IA_DA_ACAO: Record<string, string> = {
   esboco_montado: "gerar-esboco", versiculo_analisado: "raio-x", devocional_gerado: "devocional", promessa_garimpada: "garimpo", nome_pesquisado: "nomes",
 };
 

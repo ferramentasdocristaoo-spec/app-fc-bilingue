@@ -1,5 +1,26 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+## 2026-12-29 · FINANCEIRO + atualização do app (Jafé) — PRONTO PARA APROVAR, nada publicado
+Ramo local `financeiro` (worktree `wt-receita`, a partir de `origin/app-novo` 16044bd). Sem push, deploy nem SQL. Prévia navegável: palco `fc-financeiro-2026-12-29`.
+
+**Publicar (só com o "confirma" do dono), nesta ordem:**
+1. **SQL:** colar `supabase/migrations/20261230010000_financeiro.sql` inteiro no SQL Editor (rwyyggtsjbwnwzsnlkgy). Só cria coisas novas; não rodar as antigas de novo. Conferir: `SELECT count(*) FROM public.financeiro_gastos;` → 0.
+2. **Tela:** `git fetch`, merge do `financeiro` no `app-novo`, `npm test`, build e deploy no Pages `app-fc-bilingue`. Conferir `https://app.ferramentadocristao.com/versao.json`. Nenhuma função muda.
+3. **iPhone do dono, UMA vez:** fechar o app por completo (deslizar para cima no seletor de apps), abrir e esperar uns 20 s na internet, fechar por completo de novo e abrir. Daí em diante atualiza sozinho.
+(Tela antes do SQL também funciona: avisa que falta uma etapa e não deixa lançar gasto.)
+
+**Desfazer:** tela → redeploy do deploy anterior no Pages (16044bd). SQL → bloco "VOLTAR ATRÁS" no fim da migração (apaga os gastos lançados).
+
+**Causa do celular (provada no Chrome com o build que está no ar, `scripts/teste-atualizacao.mjs`; não testado em iPhone físico):** a Receita já está no ar, mas o app só procura versão ao carregar a página. Voltar da memória faz 0 pedidos ao servidor, e a 1ª abertura completa ainda mostra a tela velha.
+
+**Regras da previsão (conferidas nos 9 produtos do catálogo e no código da KawaiPay):** TODOS os planos (1, 3, 6 e 12 meses) são assinatura; no cartão renovam sozinhos. Pix fica em "depende do cliente": o aviso não diz se é Pix Automático ou um Pix novo a cada ciclo. PayPal não vale para assinatura. Valor = último pago.
+
+**Decisões do dono:**
+- Pix: para contar como "renova sozinho", a KawaiPay precisa mandar no aviso se o débito automático está ativo. Sem pressa: Pix só existe nos planos de 3 meses ou mais.
+- Ligar o gasto automático de anúncio (exige gerar uma chave; passos no fim da migração; nunca contas do KawaiTrack).
+
+**Limites conhecidos:** valores brutos (sem taxa da adquirente); meses antigos convertidos pela cotação de hoje; IA é estimativa com a tabela de custo antiga e diminui se o cadastro da pessoa for apagado; uma previsão por e-mail (quem tem duas assinaturas conta a última); venda importada depende dos dados do relatório.
+
 ## 2026-12-27 23h40 · RECEITA etapas 1 e 2 NO AR (5a2bda9)
 SQL 1 e 2, função purchase-webhook e importação das vendas antigas: rodados pelo dono (`fc-publicar-receita`). Front: Pages `main` 976409dd (anterior, para voltar: 58f3b8e6 = 9397f0f). **Falta:** eventos extras no webhook da KawaiPay (compra_recusada, pix_gerado, pix_expirado, boleto_gerado, paypal_pendente, paypal_expirado) e o KAWAIPAY_WEBHOOK_TOKEN. Dono decidiu NÃO mudar a política de privacidade (27/12).
 

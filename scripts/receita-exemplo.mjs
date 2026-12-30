@@ -152,3 +152,62 @@ export function consumo(emailPedido, antes = false) {
       ...(parou ? [] : [{ aparelho: "computador", sistema: "windows", instalado: false, sessoes: 4, ultima: iso(6) }])],
   };
 }
+
+// ---------- Financeiro (29/12/2026): gastos em memória, para lançar, editar e apagar de verdade no teste e na prévia ----------
+const mesMais = (n) => { const [a, m] = dia(0).split("-").map(Number); const t = a * 12 + m - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
+const fimDoMes = (mes) => { const [a, m] = mes.split("-").map(Number); return new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10); };
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+let gastos;
+export function zerarGastos(vazio = false) {
+  gastos = vazio ? [] : [
+    { id: uuid(1), dia: `${mesMais(0)}-05`, categoria: "anuncio", valor: 1450, moeda: "BRL", observacao: "Campanhas do app", todo_mes: false, termina_em: null },
+    { id: uuid(2), dia: `${mesMais(0)}-12`, categoria: "taxa", valor: 212.4, moeda: "BRL", observacao: "Adquirente", todo_mes: false, termina_em: null },
+    { id: uuid(3), dia: `${mesMais(-3)}-10`, categoria: "ferramenta", valor: 25, moeda: "USD", observacao: "Banco de dados", todo_mes: true, termina_em: null },
+    { id: uuid(4), dia: `${mesMais(-2)}-01`, categoria: "ferramenta", valor: 59.9, moeda: "BRL", observacao: "Edição de vídeo", todo_mes: true, termina_em: null },
+  ];
+}
+zerarGastos();
+export function financeiro(vazio = false) {
+  const base = { hoje: dia(0), meses: [], assinaturas: [], recusadas: [], gastos, anuncios: [], anuncio_ligado: false, anuncio_ultimo: null, ia: [], ia_desde: iso(40) };
+  if (vazio) return base;
+  const m = (n, moeda, recebido, devolvido = 0) => ({ mes: mesMais(n), moeda, recebido, devolvido, qtd: Math.round(recebido / 20) });
+  return {
+    ...base,
+    meses: [m(-5, "BRL", 1240.5), m(-4, "BRL", 2310.2), m(-3, "BRL", 3105.8, 49.9), m(-3, "USD", 96), m(-2, "BRL", 3890.1), m(-2, "USD", 132), m(-2, "EUR", 60),
+      m(-1, "BRL", 5210.9, 19.9), m(-1, "USD", 199.8), m(-1, "EUR", 99), m(0, "BRL", 4870.3, 49.9), m(0, "USD", 239.7), m(0, "EUR", 128.7)],
+    assinaturas: assinantesFinanceiro().map((a) => ({ email: a.email, assinatura: true, sku: a.sku, fim_do_periodo: a.expires_at ? new Date(Date.parse(a.expires_at) - 3 * 3_600_000).toISOString().slice(0, 10) : null })),
+    recusadas: [{ email: "paulo.maquete@exemplo.com", nome: "Paulo Maquete", valor: 19.9, moeda: "BRL", motivo: null, quando: iso(2) }, { email: "olivia.esboco@exemplo.com", nome: "Olívia Esboço", valor: 12, moeda: "EUR", motivo: null, quando: iso(9) }],
+    ia: [{ mes: mesMais(0), acao: "esboco_montado", n: 610 }, { mes: mesMais(0), acao: "versiculo_analisado", n: 940 }, { mes: mesMais(0), acao: "devocional_gerado", n: 720 }],
+  };
+}
+export function gastoSalvar({ _gasto: g, _a_partir_de: ini, _novo_id: novo }) {
+  const antigo = gastos.find((x) => x.id === g.id);
+  if (antigo?.todo_mes && ini && novo && antigo.dia < ini) {
+    antigo.termina_em = new Date(Date.parse(`${ini}T12:00:00Z`) - DIA).toISOString().slice(0, 10);
+    gastos = [{ ...g, id: novo, dia: g.dia > ini ? g.dia : ini, termina_em: null }, ...gastos];
+    return novo;
+  }
+  gastos = [{ ...g, termina_em: null }, ...gastos.filter((x) => x.id !== g.id)];
+  return g.id;
+}
+export function gastoApagar({ _id, _parar }) {
+  if (_parar) gastos = gastos.map((x) => (x.id === _id ? { ...x, termina_em: fimDoMes(mesMais(0)) } : x));
+  else gastos = gastos.filter((x) => x.id !== _id);
+  return true;
+}
+
+/** Base maior (pessoas fictícias numeradas), para a previsão da prévia parecer com um mês de verdade. */
+export function assinantesFinanceiro(vazio = false) {
+  if (vazio) return [];
+  const extra = Array.from({ length: 170 }, (_, i) => {
+    const nome = `Cliente Exemplo ${i + 1}`;
+    const vence = 1 + ((i * 13) % 58);
+    const o = i % 11 === 3 ? { plano: "br_3m", ultimo_valor: 49.9, ultimo_periodo: 3, ultima_forma: "pix" }
+      : i % 17 === 5 ? { plano: "br_12m", ultimo_valor: 159.9, ultimo_periodo: 12, ultima_forma: i % 2 ? "pix" : "card" }
+        : i % 13 === 7 ? { plano: "intl_mensal", sku: "KS10841", ultimo_valor: 12, ultima_moeda: "EUR", ultimo_periodo: 1 }
+          : i % 19 === 9 ? { plano: "intl_mensal", sku: "KS10834", ultimo_valor: 12, ultima_moeda: "USD", ultimo_periodo: 1 } : {};
+    const dias = o.ultimo_periodo > 1 || o.ultimo_periodo === undefined ? vence : 1 + (vence % 30);
+    return pessoa(i, { nome, email: email(nome), expires_at: iso(-dias), situacao: dias < 7 ? "vence_logo" : "em_dia", ...o });
+  });
+  return [...assinantes(), ...extra];
+}
