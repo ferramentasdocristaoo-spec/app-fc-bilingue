@@ -1,6 +1,9 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
-## 2026-12-29 · FINANCEIRO + atualização do app (Jafé) — PRONTO PARA APROVAR, nada publicado
+## 2026-12-30 00h15 · FINANCEIRO + atualização do app — NO AR (e30f460, dono confirmou)
+SQL 20261230010000 aplicado (`fc-financeiro-sql`), `financeiro` = `app-novo` no GitHub, Pages `main` 88b458f1. Falta: dono abrir no iPhone e decidir o gasto automático de anúncio.
+
+## 2026-12-29 · FINANCEIRO + atualização do app (Jafé) — roteiro (já executado)
 Ramo local `financeiro` (worktree `wt-receita`, a partir de `origin/app-novo` 16044bd). Sem push, deploy nem SQL. Prévia navegável: palco `fc-financeiro-2026-12-29`.
 
 **Publicar (só com o "confirma" do dono), nesta ordem:**
