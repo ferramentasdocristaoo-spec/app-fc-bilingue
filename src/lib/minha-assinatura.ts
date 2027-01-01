@@ -7,7 +7,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { lerIdiomasExtras, setPlanoAtual } from "@/i18n/app-languages";
 import { comEmail } from "@/lib/planos";
-import { planosParaMudar, type OpcaoPlano } from "../../supabase/functions/_shared/email/renovar";
+import { mesesDoPlano, planosParaMudar, type OpcaoPlano } from "../../supabase/functions/_shared/email/renovar";
 
 export interface Acesso { plano: string | null; expiresAt: string | null }
 export type Renova = "sim" | "pix" | "nao" | "nao_sei";
@@ -55,6 +55,31 @@ export async function lerDetalhe(email: string): Promise<Detalhe | null> {
   if (!d || d.email?.toLowerCase() !== email) { largarChave(); return null; }
   return d;
 }
+/** Datas do período (AAAA-MM-DD, dia de Brasília). cobranca: no Brasil, depois de uma troca, vem antes do fim do acesso. bonus: só o que os pagamentos gravados comprovam. */
+export interface Datas { inicio: string | null; fim: string | null; cobranca: string | null; bonus: number | null }
+/** null = não deu para ler (sem chave, sem internet ou o SQL 20270103010000 ainda não rodou): a tela mostra só a validade. */
+export async function lerDatas(email: string): Promise<Datas | null> {
+  const chave = chaveDoAparelho(email);
+  if (!chave) return null;
+  try { const { data, error } = await rpc("meu_plano", { _chave: chave }); return error ? null : data as Datas | null; } catch { return null; }
+}
+/** Dia de hoje em Brasília e quantos dias inteiros faltam até o dia dado. */
+export const diaBrasilia = (quando: Date | string = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(quando));
+export const diasAte = (dia: string, hoje = diaBrasilia()) => Math.round((Date.parse(dia) - Date.parse(hoje)) / 86_400_000);
+
+export interface AvisoVencimento { tipo: "termina" | "renova" | "neutro"; data: string; dias: number; etapa: number }
+/** Faixa de vencimento. Quem decide é o servidor (desligado = nunca aparece). Sem a chave, só o texto neutro, com a validade do login. */
+export async function lerAvisoVencimento(email: string): Promise<AvisoVencimento | null> {
+  const { data, error } = await rpc("aviso_vencimento", { _chave: chaveDoAparelho(email) });
+  const d = data as { ligado?: boolean; confirmado?: boolean; etapas?: number[]; aviso?: AvisoVencimento | null } | null;
+  if (error || !d?.ligado) return null;
+  if (d.confirmado) return d.aviso ?? null;
+  const a = await lerAcesso(email);
+  if (!a.expiresAt || ![3, 6, 12].includes(mesesDoPlano(a.plano) ?? 0)) return null;
+  const dia = diaBrasilia(a.expiresAt), dias = diasAte(dia), etapa = Math.min(...(d.etapas ?? []).filter((e) => e >= dias));
+  return dias >= 1 && Number.isFinite(etapa) ? { tipo: "neutro", data: dia, dias, etapa } : null;
+}
+
 /** Saiu da conta: a chave não fica no aparelho. */
 export const esquecerAssinatura = () => { gravar(CHAVE_KEY, null); gravar(ABERTO_KEY, null); };
 

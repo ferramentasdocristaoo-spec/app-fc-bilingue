@@ -101,3 +101,29 @@
 .faixa-aviso span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .faixa-aviso svg { flex: none; width: 24px; height: 24px; color: hsl(var(--gold-ink)); }
 .faixa-aviso:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.faixa-vencimento a { display: inline-block; padding: 13px 0; font-weight: 600; color: hsl(var(--gold-ink)); text-decoration: underline; text-underline-offset: 4px; }
+.faixa-vencimento button { flex: none; display: grid; place-items: center; width: 48px; height: 48px; margin: -6px -10px -6px 0; }
+
+/* Aba Planos */
+.massin .plano-faltam { font-size: 1.1875rem; font-weight: 700; }
+.plano-barra { height: 8px; margin: 12px 0 4px; border-radius: 4px; background: hsl(var(--rule)); overflow: hidden; }
+.plano-barra i { display: block; height: 100%; border-radius: 4px; background: hsl(var(--gold)); }
+.plano-datas { display: grid; margin: 10px 0; }
+.plano-datas div { display: flex; flex-wrap: wrap; gap: 0 16px; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid hsl(var(--rule)); }
+.plano-datas dt { color: hsl(var(--ink-2)); }
+.plano-datas dd { margin: 0; font-weight: 600; }
+.massin .plano-bonus { margin: 0 0 12px; }
+.plano-inclui { display: grid; gap: 8px 20px; margin: 8px 0 12px; padding: 0; list-style: none; }
+.plano-inclui li { display: flex; gap: 10px; align-items: flex-start; }
+.plano-inclui svg { flex: none; width: 22px; height: 22px; margin-top: 3px; color: hsl(var(--gold-ink)); }
+@media (min-width: 640px) { .plano-inclui { grid-template-columns: 1fr 1fr; } }
+
+/* Vermelho com contraste de 7:1 no claro e no escuro (o do tema fica abaixo). */
+.massin, .entrada-erro { --alerta: 0 92% 84%; }
+.light .massin, .light .entrada-erro { --alerta: 0 68% 32%; }
+.massin .massin-erro, .massin .is-certeza, .massin .fv-nao, .entrada-erro { color: hsl(var(--alerta)); }
+.massin .is-certeza, .massin .fv-nao { border-color: hsl(var(--alerta)); }
+
+/* Região de avisos vazia não abre espaço; seletor de idioma no meio. */
+.massin > [aria-live]:empty { margin-bottom: -28px; }
+.massin > label.relative { display: inline-flex; width: fit-content; margin: 0 auto; }

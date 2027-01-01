@@ -165,7 +165,7 @@ BEGIN
    WHERE a.conta_id = NEW.conta_id AND a.bloqueado_em IS NULL AND a.expira_em > now();
   IF NEW.entrada = 'antigo' THEN
     IF total >= c.max_antigos THEN RAISE EXCEPTION 'limite_aparelhos'; END IF;
-  ELSIF n >= CASE WHEN NEW.grupo = 'computador' THEN c.max_computadores ELSE c.max_celulares END THEN
+  ELSIF n >= (CASE WHEN NEW.grupo = 'computador' THEN c.max_computadores ELSE c.max_celulares END) THEN
     RAISE EXCEPTION 'limite_aparelhos';
   END IF;
   RETURN NEW;
@@ -198,6 +198,13 @@ DROP TRIGGER IF EXISTS aparelhos_email_trocado ON public.approved_emails;
 CREATE TRIGGER aparelhos_email_trocado AFTER UPDATE OF email ON public.approved_emails
   FOR EACH ROW WHEN (lower(OLD.email) IS DISTINCT FROM lower(NEW.email)) EXECUTE FUNCTION public.aparelhos_email_trocado();
 
+-- Chave do Meu perfil que não está em nenhum dispositivo (app antigo no cache): não aparece na lista, então cai junto quando a
+-- pessoa bloqueia alguém ou desconecta todos.
+CREATE OR REPLACE FUNCTION public.fc_ap_chaves_soltas(_conta uuid) RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  DELETE FROM public.assinatura_chaves k USING public.approved_emails e
+   WHERE e.id = _conta AND k.email = lower(e.email) AND NOT EXISTS (SELECT 1 FROM public.aparelhos a WHERE a.chave_hash = k.hash);
+$$;
 -- Tira um dispositivo (ou todos, menos _menos) e fecha a entrada sem código nesta conta.
 CREATE OR REPLACE FUNCTION public.fc_ap_tirar(_conta uuid, _ids uuid[], _menos uuid, _acao text, _quem text) RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -209,6 +216,7 @@ BEGIN
     DELETE FROM public.aparelhos WHERE id = a.id;
     n := n + 1;
   END LOOP;
+  IF _ids IS NULL THEN PERFORM public.fc_ap_chaves_soltas(_conta); END IF;
   IF n > 0 THEN INSERT INTO public.aparelhos_contas (conta_id) VALUES (_conta) ON CONFLICT DO NOTHING; END IF;
   RETURN n;
 END;
@@ -222,6 +230,7 @@ BEGIN
   IF NOT FOUND THEN RETURN; END IF;
   INSERT INTO public.aparelhos_contas (conta_id) VALUES (a.conta_id) ON CONFLICT DO NOTHING;
   UPDATE public.assinatura_codigos k SET usado = true, chave_hash = NULL FROM public.approved_emails e WHERE e.id = a.conta_id AND k.email = lower(e.email);
+  PERFORM public.fc_ap_chaves_soltas(a.conta_id);
   PERFORM public.fc_ap_registrar(a, 'bloqueou', _quem);
 END;
 $$;
@@ -398,13 +407,13 @@ BEGIN
         IF (SELECT count(*) FROM public.login_tentativas t WHERE t.origem = v_origem AND t.tipo = 'antigo' AND t.em > now() - interval '1 day') >= c.antigos_origem_dia THEN
           RETURN jsonb_build_object('exigir', true, 'status', 'codigo');
         END IF;
-        INSERT INTO public.login_tentativas (origem, tipo) VALUES (v_origem, 'antigo');
       END IF;
     END IF;
     BEGIN
       INSERT INTO public.aparelhos (conta_id, chave_hash, confirmado, entrada, grupo, tipo, sistema, navegador, instalado, prova, idioma, expira_em)
       VALUES (v_conta, h, v_conf, CASE WHEN v_trans THEN 'antigo' ELSE 'codigo' END, i ->> 'grupo', i ->> 'tipo', i ->> 'sistema', i ->> 'navegador', (i ->> 'instalado')::boolean, v_prova, i ->> 'idioma',
               public.fc_ap_prazo(i ->> 'grupo', false)) RETURNING * INTO a;
+      IF v_origem IS NOT NULL THEN INSERT INTO public.login_tentativas (origem, tipo) VALUES (v_origem, 'antigo'); END IF;
     EXCEPTION WHEN unique_violation THEN -- duas abas ao mesmo tempo, com a mesma chave
       SELECT * INTO a FROM public.aparelhos WHERE chave_hash = h AND bloqueado_em IS NULL;
       IF a.id IS NULL THEN RETURN jsonb_build_object('exigir', true, 'status', 'codigo'); END IF;
@@ -629,7 +638,7 @@ LANGUAGE sql VOLATILE SET search_path = public, pg_temp AS $$ UPDATE public.logi
 -- ---------- Permissões: tudo fechado, e abre só o que cada um usa ----------
 DO $$ DECLARE r record; BEGIN
   FOR r IN SELECT p.oid::regprocedure AS f, p.proname AS n FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (
-      'fc_ap_hash', 'fc_ap_conta', 'fc_ap_info', 'fc_ap_prazo', 'fc_ap_json', 'fc_ap_lista', 'fc_ap_registrar', 'aparelhos_limite', 'aparelhos_saiu', 'aparelhos_email_trocado', 'fc_ap_tirar',
+      'fc_ap_hash', 'fc_ap_conta', 'fc_ap_info', 'fc_ap_prazo', 'fc_ap_json', 'fc_ap_lista', 'fc_ap_registrar', 'aparelhos_limite', 'aparelhos_saiu', 'aparelhos_email_trocado', 'fc_ap_tirar', 'fc_ap_chaves_soltas',
       'fc_ap_bloquear', 'fc_login_codigo_criar', 'fc_emails_do_dia', 'fc_login_entrar', 'fc_ap_em_duvida', 'fc_aviso_email', 'login_exige_codigo', 'aparelho_abrir', 'fc_origem_do_pedido',
       'fc_ap_avisos', 'fc_ap_dono', 'meus_aparelhos', 'aparelho_desconectar', 'aparelho_desbloquear', 'aparelho_sair', 'aparelho_responder', 'aparelho_aviso', 'aparelho_push', 'fc_porta',
       'admin_aparelhos', 'admin_aparelho_tirar', 'admin_liberar_entrada', 'fc_login_ligar', 'fc_login_desligar') LOOP
@@ -651,7 +660,7 @@ COMMIT;
 --   DROP TABLE IF EXISTS public.aparelhos_avisos, public.avisos_emails, public.aparelhos_registro, public.aparelhos_contas, public.login_tentativas CASCADE;
 --   DO $d$ DECLARE r record; BEGIN
 --     FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND p.proname IN (
---       'fc_ap_hash','fc_ap_conta','fc_ap_info','fc_ap_prazo','fc_ap_json','fc_ap_lista','fc_ap_registrar','aparelhos_limite','aparelhos_saiu','aparelhos_email_trocado','fc_ap_tirar','fc_ap_bloquear',
+--       'fc_ap_hash','fc_ap_conta','fc_ap_info','fc_ap_prazo','fc_ap_json','fc_ap_lista','fc_ap_registrar','aparelhos_limite','aparelhos_saiu','aparelhos_email_trocado','fc_ap_tirar','fc_ap_chaves_soltas','fc_ap_bloquear',
 --       'fc_login_codigo_criar','fc_emails_do_dia','fc_login_entrar','fc_ap_em_duvida','fc_aviso_email','login_exige_codigo','aparelho_abrir','fc_origem_do_pedido','fc_ap_avisos','fc_ap_dono','meus_aparelhos',
 --       'aparelho_desconectar','aparelho_desbloquear','aparelho_sair','aparelho_responder','aparelho_aviso','aparelho_push','fc_porta','admin_aparelhos','admin_aparelho_tirar','admin_liberar_entrada',
 --       'fc_login_ligar','fc_login_desligar') LOOP EXECUTE format('DROP FUNCTION IF EXISTS %s CASCADE', r.f); END LOOP; END $d$;

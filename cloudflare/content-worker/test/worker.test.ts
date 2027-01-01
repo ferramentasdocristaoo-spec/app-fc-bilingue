@@ -241,3 +241,24 @@ describe("Mural", () => {
     expect((await call("/v1/mural/images", { method: "POST", headers: { Authorization: `Bearer ${blocked}` }, body: png })).status).toBe(403);
   });
 });
+
+describe("login por código: chave do dispositivo", () => {
+  const CHAVE = "a".repeat(64);
+  const pedir = (headers: Record<string, string>) => handle(new Request("https://x.dev/v1/library/kit/volume-1?lang=pt-BR", { headers }), env, deps, ctx);
+  const porta = (r: unknown, status = 200) => fetchMock.mockImplementation(async (u: RequestInfo | URL, i?: RequestInit) => String(u).endsWith("/rpc/fc_porta") ? new Response(JSON.stringify(r), { status }) : rpcReply({ has_library_access: true })(u, i));
+  beforeEach(async () => { env.ALLOW_LEGACY_EMAIL = "true"; await r2.put("library/kit/volume-1/pt-BR.json", JSON.stringify({ title: "V", content: "c", language: "pt-BR", word_count: 1 })); });
+  it("a porta decide, e o e-mail vem da chave, não do cabeçalho", async () => {
+    porta({ ok: true, email: "dona@exemplo.com" });
+    expect((await pedir({ Authorization: `Bearer ${CHAVE}`, "X-FC-Email": "outra@exemplo.com" })).status).toBe(200);
+    const corpo = (n: string) => JSON.parse(String(fetchMock.mock.calls.find((c) => String(c[0]).endsWith(n))![1].body));
+    expect(corpo("fc_porta")).toEqual({ _chave: CHAVE, _email: "outra@exemplo.com" }); expect(corpo("has_library_access")._email).toBe("dona@exemplo.com");
+  });
+  it("dispositivo desconectado, e-mail sem chave depois da transição e banco fora do ar: 401", async () => {
+    porta({ ok: false, motivo: "aparelho" });
+    expect((await pedir({ Authorization: `Bearer ${CHAVE}`, "X-FC-Email": "a@exemplo.com" })).status).toBe(401); expect((await pedir({ "X-FC-Email": "a@exemplo.com" })).status).toBe(401);
+    porta("x", 500); expect((await pedir({ "X-FC-Email": "b@exemplo.com" })).status).toBe(401);
+  });
+  it("sem o SQL novo, o e-mail continua valendo, com ou sem chave", async () => {
+    porta("x", 404); expect((await pedir({ "X-FC-Email": "a@exemplo.com" })).status).toBe(200); expect((await pedir({ Authorization: `Bearer ${CHAVE}`, "X-FC-Email": "a@exemplo.com" })).status).toBe(200);
+  });
+});

@@ -1,11 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Navigate, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
 import i18n from "i18next";
 import { APP_LANGUAGES } from "@/i18n/app-languages";
 import { RENEW_URL } from "@/lib/planos";
-import { esquecerAssinatura } from "@/lib/minha-assinatura";
+import { diaBrasilia, esquecerAssinatura } from "@/lib/minha-assinatura";
 import { esquecerPerfil, nomeDoEmail } from "@/lib/perfil";
 import { ladoDoCorte, prender } from "@/lib/recorte";
 import MeuPerfilPage from "@/pages/MeuPerfilPage";
@@ -18,8 +18,10 @@ const abrirFoto = vi.fn();
 vi.mock("@/lib/recorte", async (orig) => ({ ...(await orig<object>()), abrirFoto: (...a: unknown[]) => abrirFoto(...a), exportar: () => ({ base64: "QUJD", mini: "data:image/jpeg;base64,QUJD" }), soltarFoto: () => {}, miniatura: () => "data:x" }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ email: "ana+fc@exemplo.com" }) }));
 
+let datas: Record<string, unknown> | null;
 let acesso: Record<string, unknown>, detalhe: Record<string, unknown> | null, rede: boolean, moedas: string[] | null, perfil: Record<string, unknown>, envios: Record<string, unknown>[];
-const tela = (rota = "/meu-perfil") => render(<MemoryRouter initialEntries={[rota]}><MeuPerfilPage /></MemoryRouter>);
+const tela = (rota = "/meu-perfil") => render(<MemoryRouter initialEntries={[rota]}><Routes><Route path="/meu-perfil" element={<MeuPerfilPage />} /><Route path="/meu-perfil/:aba" element={<MeuPerfilPage />} /><Route path="/minha-assinatura" element={<Navigate to="/meu-perfil/planos" replace />} /></Routes></MemoryRouter>);
+const aba = (nome: string) => fireEvent.click(screen.getByRole("link", { name: nome }));
 const FIM = "2027-01-20T12:00:00Z";
 const comChave = () => localStorage.setItem("fc-assinatura-chave", JSON.stringify({ email: "ana+fc@exemplo.com", chave: "a".repeat(64) }));
 const links = () => screen.getAllByRole("link").map((a) => a.getAttribute("href")!).filter((h) => h.includes("/checkout/"));
@@ -28,11 +30,12 @@ beforeEach(async () => {
   localStorage.clear(); await i18n.changeLanguage("pt-BR"); rede = true;
   acesso = { status: "ok", plan: "br_mensal", expires_at: FIM, idiomas_liberados: false, idiomas_extras: [] };
   detalhe = { email: "ana+fc@exemplo.com", plano: "br_mensal", sku: "KS10594", expires_at: FIM, moeda: "BRL", valor: 19.9, meses: 1, renova: "sim" };
-  moedas = ["BRL", "EUR", "GBP", "USD"]; envios = [];
+  moedas = ["BRL", "EUR", "GBP", "USD"]; envios = []; datas = null;
   perfil = { ok: true, email: "ana+fc@exemplo.com", nome: null, sugestao: "Ana Lima", foto: null };
   rpc.mockReset().mockImplementation(async (n: string) => {
     if (!rede) return { data: null, error: { message: "Failed to fetch" } };
     if (n === "fc_troca_moedas") return moedas ? { data: moedas, error: null } : { data: null, error: { code: "PGRST202" } };
+    if (n === "meu_plano") return { data: datas, error: null };
     return { data: n === "app_access_info" ? acesso : detalhe, error: null };
   });
   invoke.mockReset().mockImplementation(async (f: string, o: { body: Record<string, unknown> }) => {
@@ -49,7 +52,8 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe("Meu perfil: foto e nome", () => {
   it("sem confirmar: inicial, e-mail e plano aparecem; foto, nome e preços só depois do código", async () => {
     tela();
-    expect(await screen.findByText("Mensal")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Receber o código" })).toBeInTheDocument();
+    aba("Planos"); expect(await screen.findByText("Mensal")).toBeInTheDocument(); expect(links()).toEqual([]); aba("Perfil");
     expect(screen.getByText("ana+fc@exemplo.com")).toBeInTheDocument();
     expect(document.querySelector(".mperfil-foto")).toHaveTextContent("A");
     expect(screen.queryByLabelText("Seu nome")).toBeNull(); expect(links()).toEqual([]);
@@ -58,6 +62,7 @@ describe("Meu perfil: foto e nome", () => {
     fireEvent.change(await screen.findByLabelText("Código de 6 números"), { target: { value: "12 34-56" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     expect(await screen.findByLabelText("Seu nome")).toHaveValue("Ana Lima");
+    aba("Planos");
     expect(await screen.findByText("Renova sozinho no cartão.")).toBeInTheDocument();
     expect(links()).toHaveLength(3);
     expect(envios[1]).toEqual({ f: "minha-assinatura", acao: "confirmar", email: "ana+fc@exemplo.com", codigo: "123456" });
@@ -99,7 +104,7 @@ describe("Meu perfil: foto e nome", () => {
     r.unmount(); comChave(); perfil = { ok: false, erro: "banco" };
     tela();
     expect(await screen.findByText(/Não conseguimos abrir sua foto/)).toBeInTheDocument();
-    expect(await screen.findByText("Mensal")).toBeInTheDocument(); expect(links()).toHaveLength(3);
+    aba("Planos"); expect(await screen.findByText("Mensal")).toBeInTheDocument(); expect(links()).toHaveLength(3);
   });
   it("recorte nunca sai da foto", () => {
     const t = { w: 1000, h: 600 };
@@ -113,9 +118,9 @@ describe("Meu perfil: foto e nome", () => {
 describe("Meu plano", () => {
   beforeEach(comChave);
   it("Brasil: botão direto com preço, por mês, e-mail e plano no link; sem o plano que ela já tem", async () => {
-    tela();
+    tela("/meu-perfil/planos");
     expect(await screen.findByText("Mensal")).toBeInTheDocument();
-    expect(screen.getByText("Vale até 20 de janeiro de 2027.")).toBeInTheDocument();
+    expect(screen.getByText("20 de janeiro de 2027")).toBeInTheDocument();
     expect(screen.getByText(/não se perde: vira dias a mais/)).toBeInTheDocument();
     expect(screen.getByText(/encerrado quando o novo for pago/)).toBeInTheDocument();
     expect(screen.getByText(/R\$\s159,90/)).toBeInTheDocument();
@@ -128,44 +133,59 @@ describe("Meu plano", () => {
     expect(links()).toEqual([]);
     expect(decodeURIComponent(a.getAttribute("href")!)).toMatch(/wa\.me.*Meu e-mail: ana\+fc@exemplo\.com\. Meu plano hoje: /);
   };
-  it("Brasil desligado na configuração: WhatsApp com a mensagem pronta", async () => { moedas = ["EUR", "GBP", "USD"]; tela(); await soWhats(); });
+  it("Brasil desligado na configuração: WhatsApp com a mensagem pronta", async () => { moedas = ["EUR", "GBP", "USD"]; tela("/meu-perfil/planos"); await soWhats(); });
   it("produto antigo do Brasil (a KawaiPay não encerra o plano de outro produto): WhatsApp", async () => {
-    acesso.plan = "br_3m"; detalhe = { ...detalhe, sku: "KS10595", plano: "br_3m", meses: 3 }; tela(); await soWhats();
+    acesso.plan = "br_3m"; detalhe = { ...detalhe, sku: "KS10595", plano: "br_3m", meses: 3 }; tela("/meu-perfil/planos"); await soWhats();
   });
-  it("produto desconhecido: WhatsApp", async () => { detalhe = { ...detalhe, sku: "XX" }; tela(); await soWhats(); });
+  it("produto desconhecido: WhatsApp", async () => { detalhe = { ...detalhe, sku: "XX" }; tela("/meu-perfil/planos"); await soWhats(); });
   it("cancelada: compra direta, sem a frase de encerrar o plano atual", async () => {
-    detalhe = { ...detalhe, renova: "nao" }; moedas = []; tela();
+    detalhe = { ...detalhe, renova: "nao" }; moedas = []; tela("/meu-perfil/planos");
     await screen.findByText(/Não renova sozinho/);
-    expect(links()).toHaveLength(3); expect(screen.queryByText(/encerrado quando o novo/)).toBeNull();
+    expect(links()).toHaveLength(4); expect(screen.queryByText(/encerrado quando o novo/)).toBeNull();
+    // Renovar leva ao mesmo plano, no checkout do produto dela, com o e-mail da conta.
+    expect(screen.getByRole("link", { name: "Renovar agora" })).toHaveAttribute("href", "https://app.kawaipay.com/checkout/10609?price=c9346b4c-05d2-4de4-bf26-16863c42d1d9&email=ana%2Bfc%40exemplo.com");
   });
   it("fora do Brasil usa a moeda da compra, não o idioma", async () => {
     acesso.plan = "intl_mensal"; detalhe = { ...detalhe, plano: "intl_mensal", sku: "KS10838", moeda: "EUR" };
-    await i18n.changeLanguage("en"); tela();
+    await i18n.changeLanguage("en"); tela("/meu-perfil/planos");
     expect(await screen.findByText("€108.00")).toBeInTheDocument();
     expect(links()[2]).toMatch(/^https:\/\/app\.kawaipay\.com\/checkout\/10853\?price=58a5c42f-/);
   });
   it("sem data de fim não oferece compra; plano de 12 meses não tem maior", async () => {
     acesso = { status: "ok", plan: "br_mensal", expires_at: null };
-    const r = tela();
+    const r = tela("/meu-perfil/planos");
     await screen.findByText("Seu acesso não tem data para acabar."); expect(links()).toEqual([]); r.unmount();
     acesso = { status: "ok", plan: "br_12m", expires_at: FIM };
-    tela();
+    tela("/meu-perfil/planos");
     await screen.findByText("Você já está no plano mais longo."); expect(links()).toEqual([]);
   });
   it("SQL ainda não aplicado: avisa, não pede código e manda para o WhatsApp", async () => {
-    moedas = null; detalhe = null; localStorage.clear(); tela();
+    moedas = null; detalhe = null; localStorage.clear(); tela("/meu-perfil");
     expect(await screen.findByText(/Ainda não dá para mudar a foto/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Receber o código" })).toBeNull(); await soWhats();
+    expect(screen.queryByRole("button", { name: "Receber o código" })).toBeNull(); aba("Planos"); await soWhats();
   });
-  it("link direto /minha-assinatura desce até o plano", async () => {
-    const desce = vi.fn(); Element.prototype.scrollIntoView = desce;
-    const r = tela("/meu-perfil"); await screen.findByLabelText("Seu nome"); await screen.findByText("Mensal"); expect(desce).not.toHaveBeenCalled(); r.unmount();
-    tela("/minha-assinatura"); await screen.findByLabelText("Seu nome"); await screen.findByText("Mensal");
-    await waitFor(() => expect(desce).toHaveBeenCalledTimes(1)); expect(desce.mock.instances[0]).toHaveProperty("id", "plano");
+  it("abre em Perfil; /minha-assinatura e #plano abrem em Planos; Dispositivos só com o login por código ligado", async () => {
+    const r = tela("/meu-perfil"); await screen.findByLabelText("Seu nome"); expect(screen.getByRole("link", { name: "Perfil" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByText("Mensal")).toBeNull(); expect(screen.queryByRole("link", { name: "Meus dispositivos" })).toBeNull(); r.unmount();
+    for (const rota of ["/minha-assinatura", "/meu-perfil#plano"]) { const x = tela(rota); await screen.findByText("Mensal"); expect(screen.getByRole("link", { name: "Planos" })).toHaveAttribute("aria-current", "page"); x.unmount(); }
+  });
+  it("datas do período, próxima cobrança e dias de bônus só quando o servidor comprova", async () => {
+    const fim = diaBrasilia(new Date(Date.now() + 392 * 86_400_000)), inicio = diaBrasilia();
+    acesso = { ...acesso, plan: "br_12m", expires_at: `${fim}T12:00:00Z` }; detalhe = { ...detalhe, plano: "br_12m", meses: 12 };
+    datas = { inicio, fim, cobranca: diaBrasilia(new Date(Date.now() + 365 * 86_400_000)), bonus: 27 };
+    const r = tela("/meu-perfil/planos");
+    expect(await screen.findByText("12 meses + 27 dias de bônus")).toBeInTheDocument();
+    expect(screen.getByText("Faltam 392 dias")).toBeInTheDocument(); expect(screen.getByText("Próxima cobrança")).toBeInTheDocument(); expect(screen.getByText("Começou em")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+    expect(screen.getByText("Oficina de Sermões")).toBeInTheDocument(); expect(screen.queryByText("Livraria")).toBeNull();
+    r.unmount();
+    datas = { ...datas, bonus: null }; const s = tela("/meu-perfil/planos"); await screen.findByText("12 meses"); expect(screen.queryByText(/bônus/)).toBeNull(); s.unmount();
+    // Datas de outro período (renovou no meio da leitura): só a validade.
+    datas = { ...datas, fim: "2026-01-01", bonus: 27 }; tela("/meu-perfil/planos"); await screen.findByText("12 meses"); expect(screen.queryByText("Começou em")).toBeNull();
   });
   it("código errado avisa; falha no envio avisa", async () => {
     localStorage.clear(); invoke.mockResolvedValueOnce({ data: null, error: { message: "x" } });
-    tela();
+    tela("/meu-perfil/planos");
     fireEvent.click(await screen.findByRole("button", { name: "Receber o código" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/Não conseguimos agora/);
     fireEvent.click(screen.getByRole("button", { name: "Receber o código" }));
@@ -175,7 +195,7 @@ describe("Meu plano", () => {
     expect(await screen.findByText(/Código errado/)).toBeInTheDocument();
   });
   it("volta do checkout: confere sozinha até o pagamento entrar", async () => {
-    tela();
+    tela("/meu-perfil/planos");
     const link = (await screen.findByText("Mudar para 12 meses")).closest("a")!;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     link.addEventListener("click", (e) => e.preventDefault()); fireEvent.click(link);
@@ -195,7 +215,7 @@ describe("Meu plano", () => {
     expect(rpc.mock.calls.length).toBe(n);
   });
   it("sem internet avisa e tenta de novo", async () => {
-    rede = false; tela();
+    rede = false; tela("/meu-perfil/planos");
     const b = await screen.findByRole("button", { name: "Tentar de novo" });
     rede = true; fireEvent.click(b);
     await waitFor(() => expect(screen.getByText("Mensal")).toBeInTheDocument());
@@ -215,7 +235,7 @@ describe("catálogo e textos", () => {
     expect(planosParaMudar(null, "intl_mensal")).toBeNull();
     expect(RENEW_URL).toBe("https://br.ferramentadocristao.com/#planos");
   });
-  it.each(["assinatura", "perfil"])("os 7 idiomas têm todas as frases de %s, sem repetir o português", (grupo) => {
+  it.each(["assinatura", "perfil", "dispositivos", "login"])("os 7 idiomas têm todas as frases de %s, sem repetir o português", (grupo) => {
     const br = i18n.getResourceBundle("pt-BR", "translation")[grupo] as Record<string, string>;
     for (const { code } of APP_LANGUAGES) {
       const t = i18n.getResourceBundle(code, "translation")[grupo] as Record<string, string>;

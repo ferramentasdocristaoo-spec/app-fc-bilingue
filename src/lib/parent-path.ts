@@ -8,5 +8,5 @@ export function parentPath(pathname: string): string | null {
     return "/";
   }
   if (parts[0] === "livraria" && parts.length > 1) return `/${parts.slice(0, -1).join("/")}`;
-  return "/";
+  return "/"; // inclui as abas do Meu perfil: são a mesma página
 }

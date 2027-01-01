@@ -56,7 +56,7 @@ function Previa() {
   const [caso, setCaso] = useState<Tela>("com-foto");
   const escolher = (c: Tela) => { usarCaso(c === "admin" ? "com-foto" : c); void i18n.changeLanguage(c === "admin" ? "pt-BR" : CASOS[c].idioma); setCaso(c); };
   useEffect(() => { if (caso === "trocando-foto") void simularEscolha(); if (caso === "mudando-nome") void simularNome(); }, [caso]);
-  const rota = caso.startsWith("brasil") || caso.startsWith("fora") || caso === "cancelado" ? "/minha-assinatura" : "/meu-perfil";
+  const rota = caso.startsWith("brasil") || caso.startsWith("fora") || caso === "cancelado" ? "/meu-perfil/planos" : "/meu-perfil";
   return (
     <>
       <style>{css}</style>
@@ -65,7 +65,7 @@ function Previa() {
         <button type="button" onClick={toggleTheme}>{theme === "dark" ? "Claro" : "Escuro"}</button></div></div>
       <div className="pv-corpo" key={caso}>
         {caso === "admin" ? <div className="adm-root"><main className="adm-main" style={{ padding: 16, maxWidth: 900, margin: "0 auto" }}><FichaCliente creds={{ _admin_email: "", _admin_password: "" }} email="ana.souza@exemplo.com" onUnauthorized={() => {}} /></main></div>
-          : <MemoryRouter initialEntries={[rota]}><Routes><Route element={<DashboardLayout />}><Route path="/meu-perfil" element={<MeuPerfilPage />} /><Route path="/minha-assinatura" element={<MeuPerfilPage />} /><Route path="*" element={<p style={{ padding: 24, fontSize: 18 }}>Nesta prévia só o Meu perfil funciona. Toque na foto no topo ou abra o menu.</p>} /></Route></Routes></MemoryRouter>}
+          : <MemoryRouter initialEntries={[rota]}><Routes><Route element={<DashboardLayout />}><Route path="/meu-perfil" element={<MeuPerfilPage />} /><Route path="/meu-perfil/:aba" element={<MeuPerfilPage />} /><Route path="*" element={<p style={{ padding: 24, fontSize: 18 }}>Nesta prévia só o Meu perfil funciona. Toque na foto no topo ou abra o menu.</p>} /></Route></Routes></MemoryRouter>}
       </div>
       <Toaster />
     </>

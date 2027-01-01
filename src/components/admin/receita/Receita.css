@@ -231,3 +231,20 @@
 .adm-rc-perfil button { min-height: 48px; padding: 0 18px; border: 1.5px solid hsl(var(--ink-3)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--ink)); font: 600 1.0625rem/1.2 var(--font-ui); }
 .adm-rc-perfil button.is-perigo { border-color: hsl(var(--destructive)); background: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); }
 .adm-rc-perfil button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+/* Ficha → Dispositivos */
+.adm-rc-disp { display: grid; gap: 16px; }
+.adm-rc-disp .adm-card { display: grid; gap: 12px; }
+.adm-rc-disp .adm-rc-perfil { padding-top: 12px; border-top: 1px solid hsl(var(--rule)); }
+.adm-rc-disp > .adm-rc-perfil { padding-top: 0; border: 0; }
+.adm-rc-disp .adm-rc-perfil small { display: block; margin-top: 2px; font-size: .9375rem; color: hsl(var(--ink-2)); }
+.adm-rc-liberar p { margin: 0; font-size: 1.0625rem; }
+.adm-rc-liberar form { display: grid; gap: 10px; }
+.adm-rc-liberar label { font-size: 1rem; font-weight: 600; }
+.adm-rc-liberar input { min-height: 48px; padding: 0 14px; border: 1.5px solid hsl(var(--ink-3)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--ink)); font-size: 1.0625rem; }
+.adm-rc-liberar .adm-btn { min-height: 48px; }
+.adm-rc-codigo { display: grid; gap: 4px; }
+.adm-rc-codigo b { font-size: 2rem; letter-spacing: .2em; font-variant-numeric: tabular-nums; }
+.adm-rc-registro { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 1rem; }
+.adm-rc-registro li { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.adm-rc-registro time { font-size: .9375rem; color: hsl(var(--ink-2)); }
+@media (min-width: 768px) { .adm-rc-registro li { grid-template-columns: 11rem minmax(0, 1fr); gap: 12px; } }

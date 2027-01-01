@@ -1,6 +1,38 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
-## 2027-01-01 · MEU PERFIL (foto, nome, Meu plano) + troca de plano Brasil e fora (Jafé) — NADA PUBLICADO
+## 2027-01-01 · LOGIN COM CÓDIGO, DISPOSITIVOS, ABAS DO PERFIL E VENCIMENTO (Jafé) — NADA PUBLICADO
+Ramo local `login-aparelhos` (worktree `wt-aparelhos`), em cima de d3aa967 (Meu perfil, no ar desde 01/01 10h39). Sem push, deploy, SQL, e-mail ou notificação real. Prévia: palco `fc-aparelhos-2027-01-01` (a lista no topo troca a situação; código de exemplo 123456).
+
+**ANTES DE LIGAR (dono):** as páginas de venda no ar prometem **"Sem limite de aparelhos"** (BR, ES, FR, DE e PT, conferido em 01/01/2027). Trocar o texto antes e decidir o que vale para quem já comprou com essa promessa. Publicar desligado não muda o acesso de ninguém.
+
+**Publicar (só com o "confirma" do dono), nesta ordem. As exigências nascem DESLIGADAS:**
+1. **SQL** no SQL Editor (rwyyggtsjbwnwzsnlkgy), inteiros: `20270102010000_aparelhos.sql`, depois `20270103010000_vencimento.sql`. Conferir: `SELECT exigir, max_celulares, max_computadores FROM public.login_config;` → false, 3, 2 · `SELECT ligado, etapas FROM public.vencimento_config;` → false, {7,3,1} · `SELECT jobname FROM cron.job WHERE jobname = 'fc-vencimentos';` → 1 linha.
+2. **Funções:** `minha-assinatura`, `push-send`, `ai-assistant` (`--no-verify-jwt`) e `library-content` (com a configuração de hoje). Nunca antes do SQL: o código do Meu perfil pararia. Nenhuma chave nova.
+3. **Worker** `fc-bilingue-content` (`cloudflare/content-worker`).
+4. **Tela:** merge no `app-novo`, `npm test`, build, `wrangler pages deploy dist --branch main`.
+5. **Esperar uns 7 dias ou mais com tudo desligado.** Nesse tempo o app novo guarda a prova de uso de cada aparelho; quanto mais gente abrir, menos gente entra na transição sem prova.
+6. **Ligar o login por código:** `SELECT public.fc_login_ligar(30);` (30 dias de transição). Logo depois, testar com a conta do dono. **Desligar na hora:** `SELECT public.fc_login_desligar();`
+7. **Ligar o aviso de vencimento** (separado): `UPDATE public.vencimento_config SET ligado = true;` Desligar: `= false`.
+
+**Limites, todos em `login_config`** (ex.: depois de melhorar o Resend: `UPDATE public.login_config SET codigos_dia = 500, avisos_email_dia = 200, emails_dia = 800;`): 3 celulares/tablets + 2 computadores; celular 180 dias e computador 30 dias sem uso pedem código; computador emprestado 12 h; código de 15 min e 5 erros; 3 códigos por hora e 6 por dia por pessoa; 20 por endereço; 60 por dia no total; 15 avisos por e-mail por dia; 85 somando a venda.
+**Acabou a cota:** a tela manda para o WhatsApp; no Admin → ficha → Dispositivos → "Liberar uma entrada" gera um código (60 min, um uso, com motivo no histórico).
+
+**Desfazer:** `fc_login_desligar()` e `ligado = false` já devolvem o acesso de hoje. Completo: tela e Worker anteriores → funções do d3aa967 → bloco "VOLTAR ATRÁS" do `20270103010000` e DEPOIS o do `20270102010000` (os dois testados).
+
+**Como funciona:**
+- A chave aleatória nasce no aparelho; o banco guarda só o hash. É a mesma chave do Meu perfil: um código só.
+- Limite garantido por gatilho com trava por conta. Testado com 12 conexões ao mesmo tempo num Postgres de verdade (`scripts/teste-corrida-dispositivos.mjs`); sem a trava o teste falha.
+- Quem já está conectado entra na lista sem código durante a transição. Prova = número de sessão do registro de uso, que só o aparelho e o servidor têm (desde 28/12). Sem prova também entra (a opção `transicao_exige_prova` recusa), mas a pergunta "Foi você?" aparece nos dispositivos confirmados. Não vê perfil, plano nem dispositivos sem o código. Conta que desconectou ou bloqueou alguém não aceita mais ninguém sem código.
+- Já tem mais de 3: ninguém cai. Só não entra outro enquanto passar do limite. Teto de 10 por conta sem código.
+- "Foi você?" sai só quando alguém ENTRA, por notificação aos dispositivos confirmados; sem nenhuma entregue, por e-mail. Abrir o link não faz nada, só o toque.
+
+**O que ainda confia só no e-mail digitado:** `app_access_info` e `app_access_status` (dizem se o e-mail tem plano e até quando), `has_library_access`, `registrar_uso`, `log_tool_usage`, `push_inscrever` (app antigo) e o Mural (aberto). **Passam a exigir a chave** depois da transição: IA, Livraria e envio de imagem do Mural. A Jornada, a Bíblia e as telas vão dentro do app ou são públicas: quem burlar a tela de entrada ainda as vê.
+
+**Planos e vencimento:** o bônus só aparece quando a conta fecha com os pagamentos gravados (1 dia de folga); senão, só a data final. No Brasil, depois de uma troca, a próxima cobrança vem ANTES do fim do acesso: a tela mostra as duas datas. Aviso só para 3, 6 e 12 meses, 7/3/1 dia antes, de dia no fuso do idioma. Não repete e-mail: os que existem saem depois de vencer ou quando o pagamento falha.
+
+**Não testado:** Supabase, Firebase e Resend reais; iPhone, iPad e Android físicos; conta real; agendador.
+
+## 2027-01-01 · MEU PERFIL (foto, nome, Meu plano) + troca de plano Brasil e fora (Jafé) — NO AR desde 01/01 10h39 (roteiro já executado)
 Ramo local `minha-assinatura` (worktree `wt-assinatura`, sobre `origin/app-novo` baece37). Sem push, deploy nem SQL. Prévia: palco `fc-minha-assinatura-2026-12-30` (dados de exemplo; a lista no topo troca a situação).
 
 **ANTES DE TUDO:** só publicar o app depois que o KawaiPay publicar a troca no Brasil. O código já está no `main` dele (be5a133f e 9aa1568a, 01/01/2027); falta confirmar que as funções e o SQL `20270101120000_troca_de_plano.sql` DELE estão em produção. O SQL 1 daqui já liga o botão no Brasil.

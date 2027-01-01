@@ -60,11 +60,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     LEFT JOIN LATERAL (SELECT c.*, (c.paga_em AT TIME ZONE 'America/Sao_Paulo')::date AS dia FROM public.receita_cobrancas c
                         WHERE lower(c.email) = lower(a.email) AND c.tipo IN ('primeira', 'renovacao') AND c.status = 'paga' AND c.paga_em IS NOT NULL
                         ORDER BY c.paga_em DESC LIMIT 1) u ON true
-    LEFT JOIN LATERAL (SELECT coalesce(c.proxima_cobranca, ((c.paga_em AT TIME ZONE 'America/Sao_Paulo') + make_interval(months => c.periodo_meses))::date) AS sobrava
+    -- Até onde ia o plano antigo: a maior entre o mês corrido e a data do aviso, a mesma conta do purchase-webhook.
+    LEFT JOIN LATERAL (SELECT greatest(c.proxima_cobranca, ((c.paga_em AT TIME ZONE 'America/Sao_Paulo') + make_interval(months => c.periodo_meses))::date) AS sobrava
                         FROM public.receita_cobrancas c
                        WHERE lower(c.email) = lower(a.email) AND c.tipo IN ('primeira', 'renovacao') AND c.status = 'paga' AND c.paga_em < u.paga_em
                          AND c.periodo_meses <> u.periodo_meses AND c.moeda = u.moeda
-                         AND coalesce(c.proxima_cobranca, ((c.paga_em AT TIME ZONE 'America/Sao_Paulo') + make_interval(months => c.periodo_meses))::date) > u.dia
+                         AND greatest(c.proxima_cobranca, ((c.paga_em AT TIME ZONE 'America/Sao_Paulo') + make_interval(months => c.periodo_meses))::date) > u.dia
                        ORDER BY c.paga_em DESC LIMIT 1) t ON true
     LEFT JOIN LATERAL (SELECT w.forma FROM public.fc_assinaturas_vivas(a.email) w ORDER BY w.paga_em DESC LIMIT 1) v ON true
     CROSS JOIN LATERAL (SELECT CASE

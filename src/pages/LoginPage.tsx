@@ -212,7 +212,7 @@ const LoginPage = () => {
             <p role="alert" className="text-sm text-destructive border-l-2 border-destructive pl-3 py-1">{error}</p>
           )}
 
-          <button type="submit" className="ed-btn ed-btn-primary w-full" disabled={loading}>
+          <button type="submit" className="ed-btn ed-btn-primary w-full !min-h-[52px] !text-[1.0625rem]" disabled={loading}>
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             {t("login.button")}
           </button>
@@ -222,7 +222,7 @@ const LoginPage = () => {
           <LanguageSwitcher className="justify-center" variant="horizontal" />
         </div>
 
-        <p className="mt-6 text-sm text-ink-3 text-center max-w-xs leading-relaxed">
+        <p className="mt-6 text-base text-ink-3 text-center max-w-xs leading-relaxed">
           {t("login.footer")}
         </p>
       </div>

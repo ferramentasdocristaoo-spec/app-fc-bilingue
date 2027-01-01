@@ -10,6 +10,7 @@ import {
   nomeCapitulo, ORDEM_ACOES, ROTULO_ACAO, saudeDoCliente, type Consumo,
 } from "./receita-consumo";
 import { dataBr, dinheiro, haQuanto, nomeForma, nomePlano, porMoeda, ROTULO_SITUACAO, ROTULO_STATUS, ROTULO_TIPO, TOM_SITUACAO, TOM_STATUS } from "./receita-util";
+import { DispositivosDoCliente } from "./DispositivosDoCliente";
 import { buscarEnvioDeAcesso, reenviarAcesso } from "./receita-email";
 
 /** "Brasil · mensal" → "plano mensal" (o idioma/país já aparece antes). */
@@ -21,8 +22,8 @@ const usd = (v: number) => (v > 0 && v < 0.01 ? `US$ ${v.toFixed(4).replace(".",
 
 const novaChave = () => { try { return crypto.randomUUID(); } catch { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`; } };
 
-type Aba = "consumo" | "faturas" | "tempo" | "dados";
-const ABAS: [Aba, string][] = [["consumo", "Consumo"], ["faturas", "Faturas"], ["tempo", "Linha do tempo"], ["dados", "Dados"]];
+type Aba = "consumo" | "faturas" | "tempo" | "dispositivos" | "dados";
+const ABAS: [Aba, string][] = [["consumo", "Consumo"], ["faturas", "Faturas"], ["tempo", "Linha do tempo"], ["dispositivos", "Dispositivos"], ["dados", "Dados"]];
 
 interface Props {
   creds: Creds;
@@ -190,6 +191,7 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
         {aba === "consumo" && <AbaConsumo consumo={consumo} falha={falhaConsumo} ficha={ficha} />}
         {aba === "faturas" && <AbaFaturas ficha={ficha} />}
         {aba === "tempo" && <AbaTempo ficha={ficha} consumo={consumo} />}
+        {aba === "dispositivos" && <DispositivosDoCliente creds={creds} email={ficha.email} onUnauthorized={onUnauthorized} />}
         {aba === "dados" && <AbaDados ficha={ficha} consumo={consumo} nome={nome} telefone={telefone} idioma={`${idioma.bandeira} ${idioma.nome}`} />}
       </div>
     </article>

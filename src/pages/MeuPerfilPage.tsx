@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { useLocation } from "react-router-dom";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Camera, CheckCircle2, ImagePlus, Loader2, Trash2 } from "lucide-react";
+import { Camera, Check, CheckCircle2, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import EditorFoto from "@/components/EditorFoto";
 import FotoPerfil from "@/components/FotoPerfil";
+import { CampoCodigo } from "@/components/CampoCodigo";
+import { MeusDispositivos } from "@/components/MeusDispositivos";
 import PageShell from "@/components/PageShell";
 import { useAuth } from "@/hooks/use-auth";
-import { WHATSAPP_PADRAO } from "../../supabase/functions/_shared/email/modelos";
-import { mesesDoPlano } from "../../supabase/functions/_shared/email/renovar";
+import { getPlanoAtual, idiomasLiberados } from "@/i18n/app-languages";
+import { codigoLigado, confirmarAqui } from "@/lib/aparelho";
+import { comEmail } from "@/lib/planos";
+import { ehIdioma, WHATSAPP_PADRAO } from "../../supabase/functions/_shared/email/modelos";
+import { linkRenovar, mesesDoPlano } from "../../supabase/functions/_shared/email/renovar";
 import {
-  chaveDoAparelho, checkoutAberto, confirmarCodigo, lerAcesso, lerDetalhe, lerTroca, limparCheckout, marcarCheckout, mudou, oferta, pedirCodigo,
-  type Acesso, type Detalhe, type ErroCodigo, type Troca,
+  chaveDoAparelho, checkoutAberto, diaBrasilia, diasAte, lerAcesso, lerDatas, lerDetalhe, lerTroca, limparCheckout, marcarCheckout, mudou, oferta, pedirCodigo,
+  type Acesso, type Datas, type Detalhe, type ErroCodigo, type Troca,
 } from "@/lib/minha-assinatura";
 import { FalhaPerfil, lerPerfil, nomeDoEmail, salvarFoto, salvarNome, tirarFoto, type ErroPerfil, type Perfil } from "@/lib/perfil";
 import { abrirFoto, exportar, FotoRecusada, soltarFoto, type Recorte } from "@/lib/recorte";
@@ -21,17 +26,24 @@ import "./MeuPerfil.css";
 const INTERVALO_MS = 5_000;
 const VEZES = 36;
 
+type Aba = "perfil" | "planos" | "dispositivos";
+
 /**
- * Meu perfil: foto, nome, e-mail e Meu plano (validade, renovação e mudança para um plano mais longo no checkout do KawaiPay).
- * /minha-assinatura e /meu-perfil#plano abrem direto no plano. Foto e nome só com a chave do aparelho (código do e-mail).
+ * Meu perfil em abas: Perfil (foto, nome, e-mail), Planos (validade, renovação e mudança no checkout do KawaiPay) e Meus dispositivos.
+ * /minha-assinatura e /meu-perfil#plano continuam abrindo em Planos. Foto, nome, preços e dispositivos só com a chave do aparelho
+ * (código do e-mail). Meus dispositivos só aparece com o login por código ligado no servidor.
  */
 const MeuPerfilPage = () => {
   const { t, i18n } = useTranslation();
-  const { pathname, hash } = useLocation();
-  const { email } = useAuth();
+  const { aba: naRota } = useParams();
+  const { hash } = useLocation();
+  const { email, dispositivos, reconferir, signOut } = useAuth();
   const idioma = i18n.resolvedLanguage || i18n.language || "pt-BR";
+  const comDispositivos = !!dispositivos || codigoLigado();
+  const aba: Aba = hash === "#plano" || naRota === "planos" ? "planos" : naRota === "dispositivos" && comDispositivos ? "dispositivos" : "perfil";
   const [acesso, setAcesso] = useState<Acesso | null>(null);
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
+  const [datas, setDatas] = useState<Datas | null>(null);
   const [troca, setTroca] = useState<Troca | null>(null);
   const [falhou, setFalhou] = useState(false);
   const [espera, setEspera] = useState(false);
@@ -39,7 +51,6 @@ const MeuPerfilPage = () => {
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [semPerfil, setSemPerfil] = useState(false);
   const [comChave, setComChave] = useState(() => !!email && !!chaveDoAparelho(email));
-  const plano = useRef<HTMLElement>(null);
   const vivo = useRef(true);
   const timer = useRef<number>();
   const rodada = useRef(0);
@@ -47,12 +58,12 @@ const MeuPerfilPage = () => {
   const carregar = useCallback(async (minha: number): Promise<boolean> => {
     if (!email) return true;
     try {
-      const [a, d, tr] = await Promise.all([lerAcesso(email), lerDetalhe(email).catch(() => undefined), lerTroca()]);
+      const [a, d, tr, dt] = await Promise.all([lerAcesso(email), lerDetalhe(email).catch(() => undefined), lerTroca(), lerDatas(email)]);
       // Resposta atrasada de uma rodada antiga não cobre a mais nova.
       if (!vivo.current || minha !== rodada.current) return true;
       setAcesso(a);
       setTroca(tr);
-      if (d !== undefined) setDetalhe(d);
+      if (d !== undefined) { setDetalhe(d); setDatas(d ? dt : null); }
       setFalhou(false);
       const antes = checkoutAberto(email);
       if (antes && mudou(antes, a)) { limparCheckout(); setNovo(true); return true; }
@@ -103,100 +114,147 @@ const MeuPerfilPage = () => {
   }, [email]);
   useEffect(() => { void abrirPerfil(); }, [abrirPerfil]);
 
-  // Link direto para o plano: desce até ele uma vez, quando tudo o que fica acima já tem altura.
-  const irAoPlano = pathname === "/minha-assinatura" || hash === "#plano";
-  const pronto = !!acesso && (!comChave || !!perfil || semPerfil);
-  useEffect(() => { if (irAoPlano && pronto) plano.current?.scrollIntoView?.({ block: "start" }); }, [irAoPlano, pronto]);
-
-  const data = (iso: string) => new Intl.DateTimeFormat(idioma, { day: "numeric", month: "long", year: "numeric", timeZone: "America/Sao_Paulo" }).format(new Date(iso));
-  const dinheiro = (v: number, moeda: string) => new Intl.NumberFormat(idioma, { style: "currency", currency: moeda }).format(v);
-
   if (!email) return null;
-  const of = acesso && troca ? oferta(acesso, detalhe, troca, email) : null;
-  const meses = mesesDoPlano(acesso?.plano) ?? detalhe?.meses ?? null;
-  const nomeDoPlano = meses && [1, 3, 6, 12].includes(meses) ? t(`assinatura.plano${meses}`) : t("assinatura.planoOutro");
-  const cancelada = detalhe?.renova === "nao";
+  const confirmar = (texto: string) => !comChave && troca?.pronto && <Confirmar email={email} idioma={idioma} texto={texto} aoConfirmar={() => { void abrirPerfil(); void acompanhar(); reconferir?.(); }} />;
 
   return (
     <PageShell title={t("perfil.titulo")}>
-      <div className="massin">
-        {comChave && perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={(m) => setPerfil((p) => (p ? { ...p, ...m } : p))} aoPerderSessao={() => setComChave(false)} />}
-        {!(comChave && perfil) && (
-          <section className="mperfil-topo" aria-label={t("perfil.foto")}>
-            <FotoPerfil foto={null} nome={nomeDoEmail(email)} className="mperfil-foto" />
-            {comChave && !semPerfil && <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("perfil.carregando")}</p>}
-            {comChave && semPerfil && (
-              <div className="massin-cartao"><p>{t("perfil.semServidor")}</p><button type="button" className="ed-btn ed-btn-ghost massin-cheio" onClick={() => void abrirPerfil()}>{t("assinatura.tentar")}</button></div>
-            )}
-          </section>
-        )}
-        <section aria-labelledby="mperfil-email">
-          <h2 id="mperfil-email">{t("perfil.email")}</h2>
-          <p className="mperfil-email">{email}</p>
-          <p className="massin-dica">{t("perfil.emailAjuda")}</p>
-        </section>
-        {!comChave && troca?.pronto && <Confirmar email={email} idioma={idioma} aoConfirmar={() => { void abrirPerfil(); void acompanhar(); }} />}
-        {troca && !troca.pronto && <p className="massin-aviso">{t("assinatura.semBanco")}</p>}
-
-        <section ref={plano} id="plano" className="mperfil-plano" aria-labelledby="massin-atual">
-          <h2 id="massin-atual">{t("perfil.plano")}</h2>
-          <div aria-live="polite">
-            {novo && <p className="massin-aviso is-ok"><CheckCircle2 aria-hidden="true" />{t("assinatura.pronto")}</p>}
-            {espera && !novo && <p className="massin-aviso"><Loader2 className="animate-spin" aria-hidden="true" />{t("assinatura.esperando")}</p>}
-          </div>
-          {!acesso ? (
-            falhou ? (
-              <div className="massin-cartao">
-                <p>{t("assinatura.semRede")}</p>
-                <button type="button" className="ed-btn ed-btn-primary massin-cheio" onClick={() => void acompanhar()}>{t("assinatura.tentar")}</button>
-              </div>
-            ) : <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("assinatura.carregando")}</p>
-          ) : (
-            <div className="massin-cartao">
-              <p className="massin-plano">{nomeDoPlano}</p>
-              <p>{acesso.expiresAt ? t("assinatura.ate", { data: data(acesso.expiresAt) }) : t("assinatura.semFim")}</p>
-              {detalhe && acesso.expiresAt && <p>{t(`assinatura.renova_${detalhe.renova}`)}</p>}
-            </div>
-          )}
-        </section>
-
-        {acesso && (
+      {/* Cada aba tem endereço próprio: o voltar do celular funciona e os avisos abrem no lugar certo. */}
+      <nav className="mperfil-abas" aria-label={t("dispositivos.abas")}>
+        {(["perfil", "planos", ...(comDispositivos ? ["dispositivos" as const] : [])] as Aba[]).map((a) => (
+          <Link key={a} to={a === "perfil" ? "/meu-perfil" : `/meu-perfil/${a}`} aria-current={a === aba ? "page" : undefined}>{t(a === "dispositivos" ? "dispositivos.titulo" : `dispositivos.aba_${a}`)}</Link>
+        ))}
+      </nav>
+      <div className="massin" key={aba}>
+        {aba === "perfil" && (
           <>
-            {of?.tipo === "planos" && (
-              <section aria-labelledby="massin-mudar">
-                <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
-                <p className="massin-soma">{t("assinatura.soma")}</p>
-                <ul className="massin-planos">
-                  {of.lista.map((o) => (
-                    <li key={o.meses}>
-                      <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={() => { setNovo(false); marcarCheckout(email, acesso); }}>
-                        <span className="massin-nome">{t("assinatura.mudarPara", { meses: o.meses })}</span>
-                        <span className="massin-preco">{dinheiro(o.valor, o.moeda)}</span>
-                        <span className="massin-mes">{t("assinatura.porMes", { valor: dinheiro(o.porMes, o.moeda) })}</span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-                {!cancelada && <p>{t("assinatura.encerra")}</p>}
-                <p className="massin-linha">{t(cancelada ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
+            {comChave && perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={(m) => setPerfil((p) => (p ? { ...p, ...m } : p))} aoPerderSessao={() => setComChave(false)} />}
+            {!(comChave && perfil) && (
+              <section className="mperfil-topo" aria-label={t("perfil.foto")}>
+                <FotoPerfil foto={null} nome={nomeDoEmail(email)} className="mperfil-foto" />
+                {comChave && !semPerfil && <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("perfil.carregando")}</p>}
+                {comChave && semPerfil && (
+                  <div className="massin-cartao"><p>{t("perfil.semServidor")}</p><button type="button" className="ed-btn ed-btn-ghost massin-cheio" onClick={() => void abrirPerfil()}>{t("assinatura.tentar")}</button></div>
+                )}
               </section>
             )}
-            {of?.tipo === "maior" && <p>{t("assinatura.maisLongo")}</p>}
-            {of?.tipo === "whatsapp" && (
-              <section aria-labelledby="massin-mudar">
-                <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
-                <p>{t("assinatura.peloWhats")}</p>
-                <Whats forte texto={t("assinatura.queroMudar")} mensagem={t("assinatura.mensagem", { email, plano: nomeDoPlano, interpolation: { escapeValue: false } })} />
-              </section>
-            )}
-            {of?.tipo === "confirmar" && !comChave && <p className="massin-dica">{t("perfil.planosDepois")}</p>}
-            {of?.tipo !== "whatsapp" && <Whats texto={t("assinatura.ajuda")} />}
+            <section aria-labelledby="mperfil-email">
+              <h2 id="mperfil-email">{t("perfil.email")}</h2>
+              <p className="mperfil-email">{email}</p>
+              <p className="massin-dica">{t("perfil.emailAjuda")}</p>
+            </section>
+            {confirmar(t("perfil.confirmar"))}
+            {troca && !troca.pronto && <p className="massin-aviso">{t("assinatura.semBanco")}</p>}
           </>
         )}
+        {aba === "planos" && (
+          <>
+            <div aria-live="polite">
+              {novo && <p className="massin-aviso is-ok"><CheckCircle2 aria-hidden="true" />{t("assinatura.pronto")}</p>}
+              {espera && !novo && <p className="massin-aviso"><Loader2 className="animate-spin" aria-hidden="true" />{t("assinatura.esperando")}</p>}
+            </div>
+            <MeuPlano email={email} idioma={idioma} acesso={acesso} detalhe={detalhe} datas={datas} troca={troca} falhou={falhou} comChave={comChave}
+              confirmar={confirmar(t("perfil.confirmar"))} aoTentar={() => void acompanhar()} aoComprar={() => { setNovo(false); if (acesso) marcarCheckout(email, acesso); }} />
+          </>
+        )}
+        {aba === "dispositivos" && (comChave
+          ? <MeusDispositivos email={email} aoPerderSessao={() => { setComChave(false); reconferir(); }} aoMudar={reconferir} aoSair={signOut} />
+          : confirmar(t("dispositivos.confirmar")) || (troca && <Whats texto={t("assinatura.ajuda")} />))}
       </div>
     </PageShell>
   );
 };
+
+/** As ferramentas que todo plano abre (os nomes são os do menu). A Livraria fica de fora: depende de outra compra. */
+const INCLUIDO = ["oficina", "esbocos", "pulpito", "raioX", "nomes", "garimpo", "devocional", "mural", "voz"];
+
+/** Aba Planos: o plano de hoje, com datas; o que inclui; renovar ou mudar. */
+function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, comChave, confirmar, aoTentar, aoComprar }: {
+  email: string; idioma: string; acesso: Acesso | null; detalhe: Detalhe | null; datas: Datas | null; troca: Troca | null; falhou: boolean; comChave: boolean;
+  confirmar: ReactNode; aoTentar: () => void; aoComprar: () => void;
+}) {
+  const { t } = useTranslation();
+  const dinheiro = (v: number, moeda: string) => new Intl.NumberFormat(idioma, { style: "currency", currency: moeda }).format(v);
+  const dia = (d: string) => new Intl.DateTimeFormat(idioma, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
+  if (!acesso) {
+    return falhou
+      ? <div className="massin-cartao"><p>{t("assinatura.semRede")}</p><button type="button" className="ed-btn ed-btn-primary massin-cheio" onClick={aoTentar}>{t("assinatura.tentar")}</button></div>
+      : <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("assinatura.carregando")}</p>;
+  }
+  const of = troca ? oferta(acesso, detalhe, troca, email) : null;
+  const meses = mesesDoPlano(acesso.plano) ?? detalhe?.meses ?? null;
+  const nomeDoPlano = meses && [1, 3, 6, 12].includes(meses) ? t(`assinatura.plano${meses}`) : t("assinatura.planoOutro");
+  const cancelada = detalhe?.renova === "nao";
+  const fim = acesso.expiresAt ? diaBrasilia(acesso.expiresAt) : null, faltam = fim ? Math.max(0, diasAte(fim)) : 0;
+  // As datas do servidor só valem se forem do mesmo período que o login acabou de ler.
+  const d = datas && datas.fim === fim ? datas : null;
+  const total = d?.inicio && fim ? diasAte(fim, d.inicio) : 0, passou = total > 0 ? Math.min(100, Math.max(0, Math.round(((total - faltam) / total) * 100))) : null;
+  const idiomas = idiomasLiberados(getPlanoAtual()).map((l) => new Intl.DisplayNames([idioma], { type: "language" }).of(l) ?? l);
+
+  return (
+    <>
+      <section id="plano" className="mperfil-plano" aria-labelledby="massin-atual">
+        <h2 id="massin-atual">{t("perfil.plano")}</h2>
+        <div className="massin-cartao">
+          <p className="massin-plano">{d?.bonus ? t("assinatura.comBonus", { plano: nomeDoPlano, count: d.bonus }) : nomeDoPlano}</p>
+          {d?.bonus ? <p className="massin-dica plano-bonus">{t("assinatura.bonusExplica")}</p> : null}
+          {!fim ? <p>{t("assinatura.semFim")}</p> : (
+            <>
+              <p className="plano-faltam">{faltam ? t("assinatura.faltam", { count: faltam }) : t("assinatura.ultimoDia")}</p>
+              {passou !== null && <div className="plano-barra" role="progressbar" aria-label={t("assinatura.barra")} aria-valuenow={passou} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.max(2, passou)}%` }} /></div>}
+              <dl className="plano-datas">
+                {d?.inicio && <div><dt>{t("assinatura.inicio")}</dt><dd>{dia(d.inicio)}</dd></div>}
+                <div><dt>{t("assinatura.vence")}</dt><dd>{dia(fim)}</dd></div>
+                {d?.cobranca && <div><dt>{t("assinatura.cobranca")}</dt><dd>{dia(d.cobranca)}</dd></div>}
+              </dl>
+              {detalhe && <p>{t(`assinatura.renova_${detalhe.renova}`)}</p>}
+            </>
+          )}
+          {cancelada && fim && <a className="ed-btn ed-btn-primary massin-cheio" target="_blank" rel="noopener noreferrer" onClick={aoComprar}
+            href={comEmail(linkRenovar(detalhe?.sku, acesso.plano, ehIdioma(idioma) ? idioma : "en"), email)}>{t("assinatura.renovar")}</a>}
+        </div>
+      </section>
+      {confirmar}
+      {of?.tipo === "planos" && (
+        <section aria-labelledby="massin-mudar">
+          <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
+          <p className="massin-soma">{t("assinatura.soma")}</p>
+          <ul className="massin-planos">
+            {of.lista.map((o) => (
+              <li key={o.meses}>
+                <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={aoComprar}>
+                  <span className="massin-nome">{t("assinatura.mudarPara", { meses: o.meses })}</span>
+                  <span className="massin-preco">{dinheiro(o.valor, o.moeda)}</span>
+                  <span className="massin-mes">{t("assinatura.porMes", { valor: dinheiro(o.porMes, o.moeda) })}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          {!cancelada && <p>{t("assinatura.encerra")}</p>}
+          <p className="massin-linha">{t(cancelada ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
+        </section>
+      )}
+      {of?.tipo === "maior" && <p>{t("assinatura.maisLongo")}</p>}
+      {of?.tipo === "whatsapp" && (
+        <section aria-labelledby="massin-mudar">
+          <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
+          <p>{t("assinatura.peloWhats")}</p>
+          <Whats forte texto={t("assinatura.queroMudar")} mensagem={t("assinatura.mensagem", { email, plano: nomeDoPlano, interpolation: { escapeValue: false } })} />
+        </section>
+      )}
+      {of?.tipo === "confirmar" && !comChave && <p className="massin-dica">{t("perfil.planosDepois")}</p>}
+      <section aria-labelledby="massin-inclui">
+        <h2 id="massin-inclui">{t("assinatura.inclui")}</h2>
+        <ul className="plano-inclui">
+          <li><Check aria-hidden="true" />{t("journey.title")}</li>
+          {INCLUIDO.map((k) => <li key={k}><Check aria-hidden="true" />{t(`sidebar.${k}.title`)}</li>)}
+        </ul>
+        <p className="massin-dica">{t("assinatura.idiomas", { lista: idiomas.join(", ") })}</p>
+      </section>
+      {of?.tipo !== "whatsapp" && <Whats texto={t("assinatura.ajuda")} />}
+    </>
+  );
+}
 
 /** WhatsApp do suporte oficial, com a mensagem pronta quando houver. Só abre a conversa: quem envia é a pessoa. */
 const Whats = ({ texto, mensagem, forte }: { texto: string; mensagem?: string; forte?: boolean }) => (
@@ -205,7 +263,7 @@ const Whats = ({ texto, mensagem, forte }: { texto: string; mensagem?: string; f
 );
 
 /** Prova de que é a própria pessoa: código de 6 números no e-mail da conta. Uma vez por aparelho. */
-function Confirmar({ email, idioma, aoConfirmar }: { email: string; idioma: string; aoConfirmar: () => void }) {
+function Confirmar({ email, idioma, texto, aoConfirmar }: { email: string; idioma: string; texto: string; aoConfirmar: () => void }) {
   const { t } = useTranslation();
   const [mandado, setMandado] = useState(false);
   const [codigo, setCodigo] = useState("");
@@ -222,7 +280,7 @@ function Confirmar({ email, idioma, aoConfirmar }: { email: string; idioma: stri
     ev.preventDefault();
     if (codigo.length !== 6 || ocupado) return;
     setOcupado(true); setErro(null);
-    const e = await confirmarCodigo(email, codigo);
+    const e = await confirmarAqui(email, codigo, idioma);
     setOcupado(false); setErro(e);
     if (!e) aoConfirmar();
   };
@@ -230,15 +288,14 @@ function Confirmar({ email, idioma, aoConfirmar }: { email: string; idioma: stri
   return (
     <section className="massin-cartao" aria-labelledby="massin-conf">
       <h2 id="massin-conf">{t("assinatura.confirmar")}</h2>
-      <p>{t("perfil.confirmar")}</p>
+      <p>{texto}</p>
       {!mandado ? (
         <button type="button" className="ed-btn ed-btn-primary massin-cheio" disabled={ocupado} onClick={() => void pedir()}>{t("assinatura.enviarCodigo")}</button>
       ) : (
         <form onSubmit={(e) => void enviar(e)}>
           <p>{t("assinatura.enviado", { email })}</p>
           <label htmlFor="massin-codigo">{t("assinatura.codigo")}</label>
-          <input id="massin-codigo" className="massin-codigo" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={codigo} aria-describedby={erro ? "massin-erro" : undefined}
-            onChange={(e) => setCodigo(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+          <CampoCodigo id="massin-codigo" valor={codigo} aoMudar={setCodigo} erroId={erro ? "massin-erro" : undefined} />
           <button type="submit" className="ed-btn ed-btn-primary massin-cheio" disabled={ocupado || codigo.length !== 6}>{t("assinatura.confirmarBotao")}</button>
           <button type="button" className="ed-btn ed-btn-ghost massin-cheio" disabled={ocupado} onClick={() => void pedir()}>{t("assinatura.outroCodigo")}</button>
         </form>

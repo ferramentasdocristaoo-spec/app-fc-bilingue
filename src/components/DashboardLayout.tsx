@@ -17,6 +17,7 @@ import { appLogo } from "@/lib/branding";
 import { parentPath } from "@/lib/parent-path";
 import { PushBell, PushInvite, usePushBoot } from "@/components/PushCentral";
 import { AppTour } from "@/components/AppTour";
+import { FaixaVencimento } from "@/components/FaixaVencimento";
 import FotoPerfil from "@/components/FotoPerfil";
 import { useAuth } from "@/hooks/use-auth";
 import { nomeDoDispositivo } from "@/lib/aparelho";
@@ -142,7 +143,7 @@ const DashboardLayout = () => {
           {/* "relative": sem isto, os textos só para leitor de tela (sr-only, posição absoluta) tomam a janela como
               referência e fazem a página inteira rolar atrás do <main>. */}
           <main ref={mainRef} className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-            <div className={`${fontSizeClass} bnav-spacer`}><AvisoFoiVoce /><PushInvite /><Outlet /></div>
+            <div className={`${fontSizeClass} bnav-spacer`}><AvisoFoiVoce /><FaixaVencimento /><PushInvite /><Outlet /></div>
           </main>
           <BottomNav menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} />
           {!isMobile && <Dock />}

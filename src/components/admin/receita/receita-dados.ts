@@ -1,5 +1,6 @@
 // Leitura do setor Receita pelas RPCs admin_receita_* (só leitura; o servidor confere a sessão de admin ou a chave da senha).
 import { supabase } from "@/integrations/supabase/client";
+import type { Dispositivo } from "@/lib/aparelho";
 import type { Assinante, Cobranca, Resumo } from "./receita-util";
 import type { Consumo } from "./receita-consumo";
 import type { Cotacao, Duplicada, Financeiro, Gasto } from "./financeiro-util";
@@ -166,3 +167,12 @@ async function chamarPerfil(c: Creds, acao: "admin_ler" | "admin_tirar_foto", em
 export const lerPerfilCliente = (c: Creds, email: string): Promise<PerfilCliente | null> =>
   chamarPerfil(c, "admin_ler", email).then((d) => ({ nome: d.nome ?? null, foto: d.foto ?? null })).catch(() => null);
 export const tirarFotoCliente = async (c: Creds, email: string): Promise<void> => { await chamarPerfil(c, "admin_tirar_foto", email); };
+
+// ---------- Dispositivos conectados e liberação de entrada (migração 20270102010000) ----------
+export interface RegistroDispositivo { em: string; acao: string; aparelho: string | null; quem: string; motivo: string | null }
+export interface DispositivosCliente { exigir: boolean; transicao_ate: string | null; max: { celular: number; computador: number }; aparelhos: Dispositivo[]; bloqueados: Dispositivo[]; registro: RegistroDispositivo[] }
+/** null = ainda não publicado ou falhou: a ficha segue como sempre foi. */
+export const lerDispositivosCliente = (c: Creds, email: string): Promise<DispositivosCliente | null> => chamar<DispositivosCliente>("admin_aparelhos", { ...c, _email: email }).catch(() => null);
+/** id null = todos. Para um bloqueado, tira o bloqueio. */
+export const tirarDispositivo = (c: Creds, email: string, id: string | null) => chamar<number>("admin_aparelho_tirar", { ...c, _email: email, _id: id });
+export const liberarEntrada = (c: Creds, email: string, motivo: string) => chamar<{ codigo?: string; minutos?: number; erro?: "motivo" | "sem_acesso" }>("admin_liberar_entrada", { ...c, _email: email, _motivo: motivo });

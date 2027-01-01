@@ -9,6 +9,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { atender, emailDoCodigo, novoCodigo, TEXTO_CODIGO } from "../../supabase/functions/minha-assinatura/codigo";
+import { mandarVencimentos, textoDoVencimento, type AvisoVencimento } from "../../supabase/functions/push-send/vencimento";
+import { mesesDoPlano } from "../../supabase/functions/_shared/email/renovar";
 import { IDIOMAS_EMAIL } from "../../supabase/functions/_shared/email/modelos";
 
 const ler = (n: string) => readFileSync(resolve(process.cwd(), "supabase/migrations", n), "utf8");
@@ -90,6 +92,8 @@ beforeAll(async () => {
   for (const m of ["20261121010000_admin_sessao_e_push.sql", "20261227010000_receita.sql", "20261228010000_receita_consumo.sql", "20261229010000_receita_senha_dono.sql", "20261230010000_financeiro.sql"]) await db.exec(ler(m));
   await db.exec(NOVA);
   await db.exec(NOVA); // idempotente
+  await db.exec("CREATE SCHEMA IF NOT EXISTS storage; CREATE TABLE IF NOT EXISTS storage.buckets (id text PRIMARY KEY, name text, public boolean, file_size_limit bigint, allowed_mime_types text[])");
+  for (const m of ["20270101010000_perfil.sql", "20270102010000_aparelhos.sql", "20270103010000_vencimento.sql", "20270103010000_vencimento.sql"]) await db.exec(ler(m));
   await ligarBrasil();
   await db.exec(`
     ALTER TABLE public.sku_plans ADD COLUMN IF NOT EXISTS idiomas text[];
@@ -274,14 +278,14 @@ describe("só a própria pessoa lê", () => {
     for (let i = 0; i < 5; i++) expect((await confirmar(errado)).corpo.erro).toBe("errado");
     expect((await confirmar(ultimo)).corpo.erro).toBe("vencido");
     await pedir(); await pedir();
-    expect((await pedir()).corpo).toEqual({ ok: false, erro: "limite" });
+    expect((await pedir()).corpo).toEqual({ ok: false, erro: "limite", detalhe: "espera" });
     destino = "";
     expect((await pedir("ninguem@fc.test")).corpo).toEqual({ ok: true });
     expect(destino).toBe("");
   });
   it("códigos não comem a cota dos e-mails da venda (85 por dia somados)", async () => {
     await pagaMensal(); await db.exec("INSERT INTO public.email_envios (tipo) SELECT 'boas_vindas' FROM generate_series(1, 85)");
-    expect((await pedir()).corpo).toEqual({ ok: false, erro: "limite" });
+    expect((await pedir()).corpo).toEqual({ ok: false, erro: "limite", detalhe: "limite" });
   });
   it("código de mais de 15 minutos não vale", async () => {
     await pagaMensal(); await pedir();
@@ -300,5 +304,122 @@ describe("só a própria pessoa lê", () => {
     }
     expect(new Set(Object.values(TEXTO_CODIGO).map((t) => t.texto)).size).toBe(7);
     expect(novoCodigo()).toMatch(/^\d{6}$/);
+  });
+});
+
+describe("Meu plano: datas e bônus com os avisos de verdade", () => {
+  const chaveDaAna = async () => { await db.query("INSERT INTO public.assinatura_chaves (hash, email, expira_em) VALUES (encode(extensions.digest($1, 'sha256'), 'hex'), 'ana@fc.test', now() + interval '1 day') ON CONFLICT DO NOTHING", ["a".repeat(64)]); };
+  /** O webhook conta o mês a partir de agora: volta a validade para como ela estaria se a compra fosse de n dias atrás. */
+  const haDias = (n: number) => db.query("UPDATE public.approved_emails SET expires_at = ((now() - make_interval(days => $1)) + interval '1 month')", [n]);
+  const plano = async (c = "a".repeat(64)) => como<{ inicio: string; fim: string; cobranca: string | null; bonus: number | null } | null>("anon", "SELECT public.meu_plano($1) AS v", [c]);
+  it("Brasil, mensal 3 dias depois foi para o anual: 1 ano + os dias que sobraram; a cobrança vem na data normal", async () => {
+    await aviso("compra_aprovada", { subscription_id: MENSAL, billing_interval: "monthly", amount: 19.9, acesso_valido_ate: dia(27), event_time: new Date(Date.now() - 3 * DIA).toISOString() });
+    await haDias(3); await chaveDaAna();
+    expect(await plano()).toMatchObject({ bonus: null, cobranca: dia(27) });
+    await pagaAnual();
+    const p = (await plano())!;
+    expect(p.inicio).toBe(dia(0)); expect(p.cobranca).toBe(dia(365));
+    expect(p.bonus).toBeGreaterThanOrEqual(26); expect(p.bonus).toBeLessThanOrEqual(28);
+    expect(Math.round((Date.parse(p.fim) - Date.parse(p.inicio)) / DIA)).toBeGreaterThanOrEqual(391);
+    // Validade mexida à mão pelo suporte: a conta não fecha, então não fala em bônus.
+    await db.exec("UPDATE public.approved_emails SET expires_at = expires_at + interval '40 days'");
+    expect((await plano())!.bonus).toBeNull();
+  });
+  it("fora do Brasil: o bônus é o da conversão por valor que o KawaiPay mandou, não os dias do calendário", async () => {
+    const fora = { product_sku: "KS10834", payment_method: "card" };
+    await aviso("compra_aprovada", { ...fora, subscription_id: MENSAL, billing_interval: "monthly", amount: 12, acesso_valido_ate: dia(20), event_time: new Date(Date.now() - 10 * DIA).toISOString() });
+    await haDias(10);
+    await aviso("compra_aprovada", { ...fora, subscription_id: ANUAL, billing_interval: "yearly", amount: 108, acesso_valido_ate: dia(365 + 27) });
+    await chaveDaAna();
+    const p = (await plano())!;
+    expect(p.fim).toBe(dia(392)); expect([26, 27]).toContain(p.bonus); // 27 dias pelo valor (20 no calendário)
+  });
+  it("só pela chave; primeira compra e renovação não têm bônus", async () => {
+    await pagaMensal(); await chaveDaAna();
+    await aviso("assinatura_renovada", { subscription_id: MENSAL, billing_interval: "monthly", amount: 19.9, acesso_valido_ate: dia(50), renewal_number: 2 });
+    expect((await plano())!.bonus).toBeNull();
+    for (const c of ["ana@fc.test", "", "0".repeat(64)]) expect(await plano(c)).toBeNull();
+  });
+  it("meses do plano: SQL e app leem igual", async () => {
+    for (const p of ["br_mensal", "br_3m", "br_6m", "br_12m", "intl_mensal", "intl_3m", "intl_12m", "3 Meses", "6 Meses", "Anual", "Semestral", "adicional_idiomas", "bianual?", "x_1m", "", null])
+      expect(await como("postgres", "SELECT public.fc_meses_do_plano($1) AS v", [p]), String(p)).toBe(mesesDoPlano(p));
+  });
+});
+
+describe("aviso de vencimento", () => {
+  const T = (x: string) => `${x}${"t".repeat(120)}`;
+  const mandados: { token: string; titulo: string; texto: string; link: string }[] = [];
+  const rodar = () => mandarVencimentos(sb, async (token, c) => { mandados.push({ token, ...c }); return { status: 200, tipo: "ok" }; });
+  const ligar = () => db.exec("UPDATE public.vencimento_config SET ligado = true; UPDATE public.vencimento_horas SET de = 0, ate = 24");
+  const inscrever = (token: string, lang = "pt-BR", email = "ana@fc.test") => db.query("INSERT INTO public.push_inscricoes (email, token, lang) VALUES ($1, $2, $3)", [email, token, lang]);
+  /** Plano de 3 meses no cartão que vence (ou cobra) daqui a n dias. */
+  const trimestral = (n: number, extra: Record<string, unknown> = {}) => aviso("compra_aprovada", { subscription_id: MENSAL, billing_interval: "quarterly", periodo_plano_meses: 3, amount: 49.9, acesso_valido_ate: dia(n), event_time: new Date(Date.now() - (91 - n) * DIA).toISOString(), ...extra });
+  const venceEm = (n: number) => db.query("UPDATE public.approved_emails SET plan = 'br_3m', expires_at = ($1 || 'T23:59:59-03:00')::timestamptz", [dia(n)]);
+  const faixa = (c: string | null = "a".repeat(64)) => como<{ ligado: boolean; aviso?: AvisoVencimento | null; confirmado?: boolean }>("anon", "SELECT public.aviso_vencimento($1) AS v", [c]);
+  beforeEach(async () => { mandados.length = 0; await db.exec("DELETE FROM public.push_inscricoes; UPDATE public.vencimento_config SET ligado = false, etapas = '{7,3,1}'"); });
+
+  it("nasce desligado: nada sai e a faixa não aparece", async () => {
+    expect((await db.query<{ column_default: string }>("SELECT column_default FROM information_schema.columns WHERE table_name = 'vencimento_config' AND column_name = 'ligado'")).rows[0].column_default).toBe("false");
+    await trimestral(7); await venceEm(7); await inscrever(T("a"));
+    expect(await rodar()).toEqual({ pessoas: 0, entregues: 0 }); expect(await faixa()).toEqual({ ligado: false });
+  });
+  it("cartão: avisa que renova, na data da cobrança, sem pedir pagamento; 7, 3 e 1 dia, uma vez cada", async () => {
+    await ligar(); await trimestral(7); await venceEm(7); await inscrever(T("a")); await inscrever(T("b"), "es");
+    await rodar(); await rodar();
+    expect(mandados).toHaveLength(2);
+    expect(mandados.find((m) => m.token === T("a"))).toMatchObject({ titulo: expect.stringMatching(/^Seu plano renova em \d+ de/), link: "/meu-perfil/planos" });
+    expect(mandados.find((m) => m.token === T("b"))!.titulo).toMatch(/^Tu plan se renueva el/);
+    expect(mandados.map((m) => m.texto).join()).not.toMatch(/[Rr]enove|[Rr]enueva para/);
+    for (const [n, total] of [[5, 2], [3, 4], [2, 4], [1, 6], [0, 6]]) {
+      // O tempo passa: a mesma cobrança chega mais perto (o ciclo é a data, então ela também anda no registro).
+      const anda = (await db.query<{ d: string }>("SELECT proxima_cobranca::text AS d FROM public.receita_cobrancas")).rows[0].d;
+      await db.query("UPDATE public.receita_cobrancas SET proxima_cobranca = $1", [dia(n)]); await venceEm(n);
+      await db.query("UPDATE public.vencimento_avisos SET ciclo = $1 WHERE ciclo = $2", [dia(n), anda]);
+      await rodar(); expect(mandados, `faltam ${n}`).toHaveLength(total);
+    }
+  });
+  it("cancelada: pede para renovar; amanhã tem texto próprio. Pix e atraso: texto neutro", async () => {
+    await ligar(); await inscrever(T("a")); await trimestral(1); await venceEm(1);
+    await db.exec("UPDATE public.approved_emails SET assinatura_status = 'cancelada'"); await rodar();
+    expect(mandados.pop()).toMatchObject({ titulo: "Seu plano termina amanhã", texto: expect.stringContaining("Renove") });
+    await db.exec("TRUNCATE public.vencimento_avisos; UPDATE public.approved_emails SET assinatura_status = 'atrasada'"); await rodar();
+    expect(mandados.pop()).toMatchObject({ titulo: expect.stringMatching(/^Seu plano vence em/), texto: "Confira no Meu perfil." });
+    await db.exec("TRUNCATE public.vencimento_avisos; UPDATE public.approved_emails SET assinatura_status = 'ativa'; UPDATE public.receita_cobrancas SET forma = 'pix'"); await rodar();
+    expect(mandados.pop()!.titulo).toMatch(/^Seu plano vence em/);
+  });
+  it("mensal nunca recebe; vencido, bloqueado e longe do fim também não", async () => {
+    await ligar(); await inscrever(T("a")); await trimestral(3); await venceEm(3);
+    for (const q of ["plan = 'br_mensal'", "plan = 'intl_mensal'", "plan = 'br_3m', bloqueado = true", "bloqueado = false, expires_at = now() - interval '1 day'", "expires_at = NULL"]) {
+      await db.exec(`UPDATE public.approved_emails SET ${q}`); await rodar(); expect(mandados, q).toHaveLength(0);
+    }
+    await venceEm(8); await db.query("UPDATE public.receita_cobrancas SET proxima_cobranca = $1", [dia(8)]); await rodar(); expect(mandados).toHaveLength(0);
+  });
+  it("renovou ou trocou entre a lista e o envio: sai da fila na hora", async () => {
+    await ligar(); await inscrever(T("a")); await trimestral(3); await venceEm(3);
+    const lista = (await sb.rpc("fc_vencimentos_agora", {})).data as { conta: string; aviso: AvisoVencimento }[]; expect(lista).toHaveLength(1);
+    await aviso("assinatura_renovada", { subscription_id: MENSAL, billing_interval: "quarterly", periodo_plano_meses: 3, amount: 49.9, acesso_valido_ate: dia(94), renewal_number: 2 });
+    expect((await sb.rpc("fc_vencimento_reservar", { _conta: lista[0].conta, _aviso: lista[0].aviso })).data).toBe(false);
+    await rodar(); expect(mandados).toHaveLength(0);
+  });
+  it("fora da hora decente do idioma não manda", async () => {
+    await ligar(); await inscrever(T("a")); await trimestral(3); await venceEm(3);
+    await db.exec("UPDATE public.vencimento_horas SET de = (extract(hour FROM now() AT TIME ZONE fuso)::int + 2) % 23, ate = (extract(hour FROM now() AT TIME ZONE fuso)::int + 2) % 23 + 1"); await rodar(); expect(mandados).toHaveLength(0);
+  });
+  it("faixa: sem a chave, o servidor não diz se renova; e o aviso de uma conta não sai para outra", async () => {
+    await ligar(); await trimestral(3); await venceEm(3);
+    expect(await faixa(null)).toEqual({ ligado: true, etapas: [7, 3, 1], confirmado: false, aviso: null });
+    for (const q of ["SELECT public.fc_vencimentos_agora()", "SELECT public.fc_vencimento(gen_random_uuid())", "SELECT * FROM public.fc_situacao_plano(gen_random_uuid())", "SELECT public.fc_vencimento_reservar(gen_random_uuid(), '{}')", "SELECT 1 FROM public.vencimento_avisos", "UPDATE public.vencimento_config SET ligado = true"])
+      for (const papel of ["anon", "authenticated"]) await expect(como(papel, q), q).rejects.toThrow(/permission denied/);
+  });
+  it("7 idiomas, sem marcador sobrando", () => {
+    for (const l of IDIOMAS_EMAIL) for (const tipo of ["termina", "renova", "neutro"] as const) for (const dias of [1, 3]) {
+      const t = textoDoVencimento({ tipo, data: "2027-03-08", dias, etapa: 3 }, l); expect(t.titulo + t.texto, l).not.toMatch(/[{}]/);
+      if (tipo !== "termina") expect(t.titulo, l).toMatch(/8/);
+    }
+  });
+  it("o bloco VOLTAR ATRÁS desfaz e a migração entra de novo, desligada", async () => {
+    const sql = ler("20270103010000_vencimento.sql"), volta = sql.slice(sql.indexOf("-- VOLTAR ATRÁS")).split("\n").slice(1).map((l) => l.replace(/^--\s?/, "")).filter((l) => !l.includes("cron.")).join("\n");
+    await db.exec(volta); expect((await db.query("SELECT 1 FROM pg_class WHERE relname LIKE 'vencimento%'")).rows).toHaveLength(0);
+    await db.exec(sql); expect(await faixa()).toEqual({ ligado: false });
   });
 });

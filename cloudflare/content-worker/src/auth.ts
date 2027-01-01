@@ -118,15 +118,14 @@ export async function identifyCaller(req: Request, env: Env, deps: Deps): Promis
       return { email: payload.email.trim().toLowerCase(), via: "jwt" };
     }
   }
-  if (env.ALLOW_LEGACY_EMAIL === "true") {
-    const chave = /^[0-9a-f]{64}$/.test(token) ? token : "";
-    const email = (req.headers.get("X-FC-Email") ?? "").trim().toLowerCase();
-    if (!chave && !(email && EMAIL_RE.test(email))) return null;
-    const porta = await consultarPorta(chave, email, env, deps);
-    if (porta === "sem_sql") return email && EMAIL_RE.test(email) ? { email, via: "legacy" } : null;
-    if (porta?.ok && porta.email && EMAIL_RE.test(porta.email)) return { email: porta.email, via: chave ? "aparelho" : "legacy" };
-  }
-  return null;
+  const legado = env.ALLOW_LEGACY_EMAIL === "true";
+  const chave = /^[0-9a-f]{64}$/.test(token) ? token : "";
+  const informado = (req.headers.get("X-FC-Email") ?? "").trim().toLowerCase();
+  const email = legado && EMAIL_RE.test(informado) ? informado : "";
+  if (!chave && !email) return null;
+  const porta = await consultarPorta(chave, email, env, deps);
+  if (porta === "sem_sql") return email ? { email, via: "legacy" } : null;
+  return porta?.ok && porta.email && EMAIL_RE.test(porta.email) ? { email: porta.email, via: chave ? "aparelho" : "legacy" } : null;
 }
 
 type Porta = { ok: boolean; email?: string | null };

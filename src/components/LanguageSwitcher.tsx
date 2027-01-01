@@ -32,13 +32,13 @@ export const LanguageSwitcher = ({ className = '', variant = 'horizontal', compa
 
   if (variant === 'horizontal') {
     return (
-      <label className={`relative inline-flex h-11 min-w-11 items-center justify-center rounded-sm px-2 font-body text-sm font-medium text-ink-2 hover:text-foreground focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gold-ink ${className}`}>
+      <label className={`relative inline-flex h-12 min-w-12 items-center justify-center rounded-sm px-2 font-body text-base font-medium text-ink-2 hover:text-foreground focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gold-ink ${className}`}>
         <span className="sr-only">{t('dashboard.selectLanguage')}</span>
         {/* O select fica por cima, invisível: abre a lista nativa; por baixo, o nome (ou a sigla, no celular). */}
         <span aria-hidden className="pointer-events-none flex items-center gap-1">
           <span className={compact ? 'sm:hidden' : 'hidden'}>{current.split('-')[0].toUpperCase()}</span>
           <span className={compact ? 'hidden sm:inline' : ''}>{languages.find((lang) => lang.code === current)?.name}</span>
-          <span className="text-xs text-ink-3">▾</span>
+          <span className="text-base text-ink-3">▾</span>
         </span>
         <select
           value={current}
