@@ -1,5 +1,28 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
+## 2027-01-01 · MEU PERFIL (foto, nome, Meu plano) + troca de plano Brasil e fora (Jafé) — NADA PUBLICADO
+Ramo local `minha-assinatura` (worktree `wt-assinatura`, sobre `origin/app-novo` baece37). Sem push, deploy nem SQL. Prévia: palco `fc-minha-assinatura-2026-12-30` (dados de exemplo; a lista no topo troca a situação).
+
+**ANTES DE TUDO:** só publicar o app depois que o KawaiPay publicar a troca no Brasil. O código já está no `main` dele (be5a133f e 9aa1568a, 01/01/2027); falta confirmar que as funções e o SQL `20270101120000_troca_de_plano.sql` DELE estão em produção. O SQL 1 daqui já liga o botão no Brasil.
+
+**Publicar (só com o "confirma" do dono), nesta ordem:**
+1. **SQL** no SQL Editor (rwyyggtsjbwnwzsnlkgy), inteiros: `20261231010000_minha_assinatura.sql` e depois `20270101010000_perfil.sql` (cria o bucket privado `perfil-fotos`). Conferir: `SELECT public.fc_troca_moedas();` → BRL, EUR, GBP, USD; `SELECT public FROM storage.buckets WHERE id = 'perfil-fotos';` → false; `SELECT jobname FROM cron.job WHERE jobname = 'fc-perfil-fotos';` → 1 linha.
+2. **Funções** (`--no-verify-jwt`): `minha-assinatura` (nova), `perfil` (nova), `purchase-webhook`, `email-send` (usa o renovar.ts). Nenhuma chave nova.
+3. **Tela:** `git fetch`, merge no `app-novo`, `npm test`, build e deploy no Pages `app-fc-bilingue`.
+4. Testar com a conta do dono: código no e-mail, foto, nome, remover foto, ficha no Admin. Não comprar.
+(Tela antes do SQL também funciona: avisa, não pede código e manda a troca para o WhatsApp.)
+
+**Desligar só a troca no Brasil:** `UPDATE public.assinatura_troca SET ativa = false WHERE moeda = 'BRL';` (volta o WhatsApp com mensagem pronta; é a única configuração).
+**Desfazer:** tela → redeploy do deploy anterior no Pages; funções → redeploy de `purchase-webhook` e `email-send` do baece37; SQL → bloco "VOLTAR ATRÁS" no fim de cada arquivo, primeiro o do perfil (esvaziar o bucket pelo painel).
+
+**Regras conferidas no KawaiPay:** antigo cancelado em silêncio (cartão, Pix e Pix Automático), só no MESMO produto e e-mail; no Pix só depois de pago; dias de crédito pelo valor só na Stripe. No Brasil a próxima cobrança sai na data normal (hoje + período) e o acesso no app vai além dela.
+**Conta dos dias:** só com dias corridos, mensal com 20 dias + anual fora do Brasil venceria 7 dias ANTES da cobrança (21/01/2028 contra 28/01/2028). O webhook usa a maior entre a soma e a data que o KawaiPay manda (`acesso_valido_ate`); testado em todas as trocas (`src/test/troca-dias.test.ts`).
+**Assinatura antiga do Brasil** (SKUs KS10874, KS10595, KS10596, KS10597): é OUTRO produto, o KawaiPay não encerra. Vai para o WhatsApp; o suporte cancela a antiga à mão.
+**Reembolso da assinatura antiga depois da troca:** não trava quem paga a nova, e os dias devolvidos saem da validade.
+**Limites:** código por e-mail até 60/dia no total e 85 somados aos e-mails da venda (Resend: 100/dia). Foto: 20 por dia por conta. A limpeza de 30 dias e a exclusão no Admin apagam perfil e foto (o arquivo sai em até 1 h, pelo agendador).
+**Conferir links de novo:** `node scripts/conferir-checkout-planos.mjs --abrir` (27 links, sem comprar).
+**Não testado:** Supabase real (Storage, agendador), iPhone/Android físicos, compra de verdade.
+
 ## 2026-12-30 00h15 · FINANCEIRO + atualização do app — NO AR (e30f460, dono confirmou)
 SQL 20261230010000 aplicado (`fc-financeiro-sql`), `financeiro` = `app-novo` no GitHub, Pages `main` 88b458f1. Falta: dono abrir no iPhone e decidir o gasto automático de anúncio.
 

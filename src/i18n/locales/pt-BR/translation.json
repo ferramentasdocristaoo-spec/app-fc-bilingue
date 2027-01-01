@@ -948,7 +948,8 @@
     "pronto": "Pagamento confirmado. Seu plano já mudou.",
     "carregando": "Carregando sua assinatura",
     "semRede": "Sem conexão agora. Seu acesso continua normal.",
-    "tentar": "Tentar de novo"
+    "tentar": "Tentar de novo",
+    "checkoutCancelada": "O pagamento abre em outra tela, com o e-mail da sua conta. Use esse mesmo e-mail para o acesso entrar aqui."
   },
   "perfil": {
     "titulo": "Meu perfil",

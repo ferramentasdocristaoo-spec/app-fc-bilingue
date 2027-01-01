@@ -24,9 +24,10 @@ END $$;
 -- Moedas em que a KawaiPay troca o plano sozinha: paga a nova e encerra a antiga SEM avisar. É a ÚNICA chave do botão
 -- "Mudar de plano" do app e da conta de duplicadas. Fora: Stripe (KawaiPay 9ab2638b, no ar em 01/01/2027). Brasil: cartão e Pix
 -- (KawaiPay, ramo troca-plano-todas): rodar este SQL e publicar o app SÓ DEPOIS que a KawaiPay publicar a troca no Brasil.
---   Desligar o Brasil (o app volta a mandar para o WhatsApp): DELETE FROM public.assinatura_troca WHERE moeda = 'BRL';
---   Ligar:                                                    INSERT INTO public.assinatura_troca (moeda, desde) VALUES ('BRL', now());
-CREATE TABLE IF NOT EXISTS public.assinatura_troca (moeda text PRIMARY KEY CHECK (moeda ~ '^[A-Z]{3}$'), desde timestamptz NOT NULL);
+--   Desligar o Brasil (o app volta a mandar para o WhatsApp): UPDATE public.assinatura_troca SET ativa = false WHERE moeda = 'BRL';
+--   Ligar de novo:                                            UPDATE public.assinatura_troca SET ativa = true, desde = now() WHERE moeda = 'BRL';
+-- (Não apagar a linha: rodar este arquivo de novo religaria.)
+CREATE TABLE IF NOT EXISTS public.assinatura_troca (moeda text PRIMARY KEY CHECK (moeda ~ '^[A-Z]{3}$'), desde timestamptz NOT NULL, ativa boolean NOT NULL DEFAULT true);
 INSERT INTO public.assinatura_troca (moeda, desde) SELECT m, '2027-01-01T12:10:00Z' FROM unnest(ARRAY['USD', 'EUR', 'GBP']) m ON CONFLICT (moeda) DO NOTHING;
 INSERT INTO public.assinatura_troca (moeda, desde) VALUES ('BRL', now()) ON CONFLICT (moeda) DO NOTHING;
 ALTER TABLE public.assinatura_troca ENABLE ROW LEVEL SECURITY;
@@ -34,7 +35,7 @@ REVOKE ALL ON public.assinatura_troca FROM public, anon, authenticated;
 -- Só a lista de moedas, sem dado de ninguém: o app lê antes de mostrar o botão.
 CREATE OR REPLACE FUNCTION public.fc_troca_moedas() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-  SELECT coalesce(jsonb_agg(t.moeda ORDER BY t.moeda), '[]'::jsonb) FROM public.assinatura_troca t WHERE t.desde <= now();
+  SELECT coalesce(jsonb_agg(t.moeda ORDER BY t.moeda), '[]'::jsonb) FROM public.assinatura_troca t WHERE t.ativa AND t.desde <= now();
 $$;
 REVOKE ALL ON FUNCTION public.fc_troca_moedas() FROM public;
 GRANT EXECUTE ON FUNCTION public.fc_troca_moedas() TO anon, authenticated;
@@ -57,7 +58,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
        AND NOT EXISTS (SELECT 1 FROM public.receita_eventos e WHERE e.chave = 'cancelamento:' || c.assinatura)
      ORDER BY lower(c.email), c.assinatura, c.paga_em DESC) x
    WHERE x.fim >= (now() AT TIME ZONE 'America/Sao_Paulo')::date - 3
-     AND NOT EXISTS (SELECT 1 FROM public.receita_cobrancas n JOIN public.assinatura_troca t ON t.moeda = n.moeda AND n.paga_em >= t.desde
+     AND NOT EXISTS (SELECT 1 FROM public.receita_cobrancas n JOIN public.assinatura_troca t ON t.moeda = n.moeda AND t.ativa AND n.paga_em >= t.desde
                       WHERE lower(n.email) = x.email AND n.tipo = 'primeira' AND n.assinatura <> x.assinatura
                         AND n.moeda = x.moeda AND n.produto_sku = x.produto_sku AND n.periodo_meses <> x.periodo_meses
                         AND n.paga_em > x.desde AND n.paga_em >= x.paga_em
@@ -71,16 +72,22 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, p
      AND EXISTS (SELECT 1 FROM public.fc_assinaturas_vivas(_email) v WHERE v.assinatura <> left(btrim(_assinatura), 80));
 $$;
 -- Esta assinatura já foi trocada por uma MAIS NOVA que está viva? (Devolver o dinheiro da antiga não trava quem paga a nova;
--- devolver o da nova continua travando, mesmo que a antiga ainda esteja viva.)
+-- devolver o da nova continua travando, mesmo que a antiga ainda esteja viva.) Assinatura sem nenhuma cobrança registrada é
+-- anterior ao registro da Receita (toda nova entra com o número): é a antiga.
 CREATE OR REPLACE FUNCTION public.fc_assinatura_trocada(_email text, _assinatura text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT EXISTS (SELECT 1 FROM public.fc_assinaturas_vivas(_email) v
                   WHERE v.assinatura <> left(btrim(_assinatura), 80)
-                    AND v.desde > (SELECT min(c.paga_em) FROM public.receita_cobrancas c
-                                    WHERE lower(c.email) = lower(btrim(_email)) AND c.assinatura = left(btrim(_assinatura), 80)));
+                    AND v.desde > coalesce((SELECT min(c.paga_em) FROM public.receita_cobrancas c
+                                    WHERE lower(c.email) = lower(btrim(_email)) AND c.assinatura = left(btrim(_assinatura), 80)), '-infinity'));
 $$;
-REVOKE ALL ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text), public.fc_assinatura_trocada(text, text) FROM public, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text), public.fc_assinatura_trocada(text, text) TO service_role;
+-- Até quando vai o que está pago nas OUTRAS assinaturas vivas (reembolso da antiga: os dias devolvidos saem da validade).
+CREATE OR REPLACE FUNCTION public.fc_fim_das_outras(_email text, _assinatura text)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT to_char(max(v.fim), 'YYYY-MM-DD') FROM public.fc_assinaturas_vivas(_email) v WHERE v.assinatura <> left(btrim(_assinatura), 80);
+$$;
+REVOKE ALL ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text), public.fc_assinatura_trocada(text, text), public.fc_fim_das_outras(text, text) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fc_assinaturas_vivas(text), public.fc_tem_outra_assinatura(text, text), public.fc_assinatura_trocada(text, text), public.fc_fim_das_outras(text, text) TO service_role;
 
 -- ---------- 2) Cancelamento por troca não é cancelamento ----------
 CREATE OR REPLACE FUNCTION public.fc_evento_de_troca() RETURNS trigger
@@ -161,8 +168,8 @@ ALTER TABLE public.assinatura_chaves ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.assinatura_codigos, public.assinatura_chaves FROM public, anon, authenticated;
 REVOKE ALL ON SEQUENCE public.assinatura_codigos_id_seq FROM public, anon, authenticated;
 
--- Pode mandar um código? Grava o hash e devolve {"enviar": true}. Limites: 3 por hora e 6 por dia por e-mail, 8 por dia
--- por endereço e 30 por dia no total (o Resend tem 100 e-mails por dia, e os da venda vêm primeiro).
+-- Pode mandar um código? Grava o hash e devolve {"enviar": true}. Limites: 3 por hora e 6 por dia por e-mail, 8 por dia por
+-- endereço. No total: 60 por dia e nunca passando de 85 somados aos e-mails da venda (o Resend tem 100 por dia).
 CREATE OR REPLACE FUNCTION public.fc_codigo_criar(_email text, _origem text, _hash text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_email text := lower(btrim(coalesce(_email, ''))); v_origem text := left(coalesce(nullif(btrim(_origem), ''), '?'), 60);
@@ -176,7 +183,8 @@ BEGIN
   IF (SELECT count(*) FROM public.assinatura_codigos WHERE email = v_email AND criado_em > now() - interval '1 hour') >= 3
      OR (SELECT count(*) FROM public.assinatura_codigos WHERE email = v_email) >= 6
      OR (SELECT count(*) FROM public.assinatura_codigos WHERE origem = v_origem) >= 8
-     OR (SELECT count(*) FROM public.assinatura_codigos) >= 30 THEN
+     OR (SELECT count(*) FROM public.assinatura_codigos) >= 60
+     OR (SELECT count(*) FROM public.assinatura_codigos) + (SELECT count(*) FROM public.email_envios WHERE criado_em > now() - interval '1 day') >= 85 THEN
     RETURN jsonb_build_object('enviar', false, 'motivo', 'limite');
   END IF;
   INSERT INTO public.assinatura_codigos (email, origem, hash) VALUES (v_email, v_origem, _hash);
@@ -257,5 +265,5 @@ COMMIT;
 --   DROP TRIGGER IF EXISTS assinatura_chaves_trocar ON public.approved_emails;
 --   DROP FUNCTION IF EXISTS public.minha_assinatura(text), public.fc_codigo_criar(text, text, text), public.fc_codigo_confirmar(text, text, text),
 --     public.admin_assinaturas_duplicadas(text, text), public.fc_evento_de_troca(), public.assinatura_chaves_derrubar(),
---     public.fc_pagou_depois_da_troca(), public.fc_assinatura_trocada(text, text), public.fc_tem_outra_assinatura(text, text), public.fc_assinaturas_vivas(text), public.fc_troca_moedas();
+--     public.fc_pagou_depois_da_troca(), public.fc_assinatura_trocada(text, text), public.fc_fim_das_outras(text, text), public.fc_tem_outra_assinatura(text, text), public.fc_assinaturas_vivas(text), public.fc_troca_moedas();
 --   DROP TABLE IF EXISTS public.assinatura_codigos, public.assinatura_chaves, public.assinatura_troca;

@@ -948,7 +948,8 @@
     "pronto": "Payment confirmed. Your plan has changed.",
     "carregando": "Loading your subscription",
     "semRede": "No connection right now. Your access is still active.",
-    "tentar": "Try again"
+    "tentar": "Try again",
+    "checkoutCancelada": "Payment opens in another screen with your account email. Use that same email so the access is added here."
   },
   "perfil": {
     "titulo": "My profile",

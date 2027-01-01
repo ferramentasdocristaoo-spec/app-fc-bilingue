@@ -948,7 +948,8 @@
     "pronto": "Pagamento confermato. Il tuo piano è cambiato.",
     "carregando": "Caricamento dell'abbonamento",
     "semRede": "Nessuna connessione ora. Il tuo accesso resta attivo.",
-    "tentar": "Riprova"
+    "tentar": "Riprova",
+    "checkoutCancelada": "Il pagamento si apre in un'altra schermata, con l'e-mail del tuo account. Usa la stessa e-mail, così l'accesso arriva qui."
   },
   "perfil": {
     "titulo": "Il mio profilo",

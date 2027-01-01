@@ -948,7 +948,8 @@
     "pronto": "Paiement confirmé. Votre formule a changé.",
     "carregando": "Chargement de votre abonnement",
     "semRede": "Pas de connexion pour le moment. Votre accès reste actif.",
-    "tentar": "Réessayer"
+    "tentar": "Réessayer",
+    "checkoutCancelada": "Le paiement s'ouvre dans un autre écran, avec l'e-mail de votre compte. Utilisez ce même e-mail pour que l'accès arrive ici."
   },
   "perfil": {
     "titulo": "Mon profil",

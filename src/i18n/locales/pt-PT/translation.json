@@ -948,7 +948,8 @@
     "pronto": "Pagamento confirmado. O teu plano já mudou.",
     "carregando": "A carregar a tua assinatura",
     "semRede": "Sem ligação agora. O teu acesso continua normal.",
-    "tentar": "Tentar de novo"
+    "tentar": "Tentar de novo",
+    "checkoutCancelada": "O pagamento abre noutro ecrã, com o e-mail da tua conta. Usa esse mesmo e-mail para o acesso entrar aqui."
   },
   "perfil": {
     "titulo": "O meu perfil",

@@ -9,10 +9,12 @@ interface Props {
   erro: string | null;
   onSalvar: (r: Recorte) => void;
   onFechar: () => void;
+  /** Ao fechar, o foco volta para o botão da foto (teclado e leitor de tela). */
+  aoDevolverFoco: () => void;
 }
 
 /** Recorte em círculo: arrastar, aproximar com dois dedos ou pela barra, e setas no teclado. */
-export default function EditorFoto({ img, ocupado, erro, onSalvar, onFechar }: Props) {
+export default function EditorFoto({ img, ocupado, erro, onSalvar, onFechar, aoDevolverFoco }: Props) {
   const { t } = useTranslation();
   const tam = { w: img.naturalWidth, h: img.naturalHeight };
   const [r, setR] = useState<Recorte>(() => ({ cx: tam.w / 2, cy: tam.h / 2, zoom: 1 }));
@@ -48,7 +50,7 @@ export default function EditorFoto({ img, ocupado, erro, onSalvar, onFechar }: P
   const lado = ladoDoCorte(tam, r.zoom), pc = (v: number) => `${(v / lado) * 100}%`;
   return (
     <Dialog open onOpenChange={(v) => { if (!v && !ocupado) onFechar(); }}>
-      <DialogContent className="max-h-[96dvh] max-w-[26rem] overflow-y-auto rounded-2xl p-5">
+      <DialogContent onCloseAutoFocus={(e) => { e.preventDefault(); aoDevolverFoco(); }} className="max-h-[96dvh] max-w-[26rem] overflow-y-auto rounded-2xl p-5">
         <DialogHeader className="text-left">
           <DialogTitle className="pr-10 text-[1.375rem] leading-tight">{t("perfil.ajustar")}</DialogTitle>
           <DialogDescription className="text-[1.0625rem] text-ink-2">{t("perfil.ajustarAjuda")}</DialogDescription>

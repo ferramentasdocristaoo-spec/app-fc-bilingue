@@ -77,7 +77,7 @@ const cancela = (extra: Record<string, unknown> = {}) => aviso("assinatura_cance
 const TROCA = { cancel_reason: "troca_de_plano", new_subscription_id: ANUAL };
 const ana = async () => (await db.query<{ plan: string; expires_at: Date; bloqueado: boolean; assinatura_status: string }>("SELECT * FROM public.approved_emails WHERE email = 'ana@fc.test'")).rows[0];
 const emails = async () => (await db.query<{ tipo: string }>("SELECT tipo FROM public.email_envios ORDER BY id")).rows.map((x) => x.tipo);
-const ligarBrasil = () => db.exec("INSERT INTO public.assinatura_troca VALUES ('BRL', '2026-12-01') ON CONFLICT (moeda) DO UPDATE SET desde = excluded.desde");
+const ligarBrasil = () => db.exec("INSERT INTO public.assinatura_troca (moeda, desde) VALUES ('BRL', '2026-12-01') ON CONFLICT (moeda) DO UPDATE SET desde = excluded.desde, ativa = true");
 const classes = async () => (await db.query<{ classe: string }>("SELECT classe FROM public.receita_eventos WHERE chave LIKE 'cancelamento:%'")).rows.map((x) => x.classe);
 const vivas = async () => (await db.query<{ assinatura: string }>("SELECT assinatura FROM public.fc_assinaturas_vivas('ana@fc.test') ORDER BY desde")).rows.map((x) => x.assinatura);
 async function como<T>(papel: string, sql: string, params: unknown[] = []) {
@@ -127,7 +127,7 @@ describe("troca de plano no webhook", () => {
     await pagaMensal();
     await aviso("compra_aprovada", { subscription_id: ANUAL, billing_interval: "yearly", payment_method: "pix", amount: 159.9, acesso_valido_ate: dia(365) });
     expect(await vivas()).toEqual([ANUAL]);
-    await db.exec("DELETE FROM public.assinatura_troca WHERE moeda = 'BRL'");
+    await db.exec("UPDATE public.assinatura_troca SET ativa = false WHERE moeda = 'BRL'");
     expect(await vivas()).toEqual([MENSAL, ANUAL]);
     await ligarBrasil();
   });
@@ -178,6 +178,26 @@ describe("troca de plano no webhook", () => {
     await db.exec("UPDATE public.approved_emails SET bloqueado = false, assinatura_status = 'ativa'"); await pagaAnual();
     expect(await aviso("chargeback", { subscription_id: MENSAL })).toMatchObject({ action: "blocked" });
   });
+  it("reembolso da antiga que nunca foi registrada na Receita não trava quem paga a nova", async () => {
+    await pagaMensal(); await pagaAnual();
+    await db.query("DELETE FROM public.receita_cobrancas WHERE assinatura = $1", [MENSAL]);
+    expect(await aviso("reembolso", { order_id: "KPz", subscription_id: MENSAL, status: "refunded" })).toMatchObject({ action: "old_subscription" });
+    expect((await ana()).bloqueado).toBe(false);
+  });
+  it("reembolso da antiga tira os dias devolvidos: anual devolvido, fica só o mensal pago", async () => {
+    await aviso("compra_aprovada", { subscription_id: ANUAL, billing_interval: "yearly", amount: 159.9, acesso_valido_ate: dia(360), event_time: new Date(Date.now() - 5 * DIA).toISOString() });
+    await aviso("compra_aprovada", { subscription_id: MENSAL, billing_interval: "monthly", amount: 19.9, acesso_valido_ate: dia(30) });
+    expect(+(await ana()).expires_at - Date.now()).toBeGreaterThan(380 * DIA);
+    expect(await aviso("reembolso", { order_id: "KPw", subscription_id: ANUAL, status: "refunded" })).toMatchObject({ action: "old_subscription" });
+    const d = await ana();
+    expect(d.bloqueado).toBe(false); expect(+d.expires_at - Date.now()).toBeLessThan(31.5 * DIA); expect(+d.expires_at - Date.now()).toBeGreaterThan(29 * DIA);
+  });
+  it("Brasil desligado continua desligado se o SQL rodar de novo", async () => {
+    await db.exec("UPDATE public.assinatura_troca SET ativa = false WHERE moeda = 'BRL'"); await db.exec(NOVA);
+    expect(await como("anon", "SELECT public.fc_troca_moedas() AS v")).toEqual(["EUR", "GBP", "USD"]);
+    await ligarBrasil();
+    expect(await como("anon", "SELECT public.fc_troca_moedas() AS v")).toContain("BRL");
+  });
   it("cancelamento de verdade continua valendo: da única, da nova depois da troca e das duas", async () => {
     await pagaMensal(); await cancela();
     expect(await emails()).toContain("cancelamento");
@@ -203,7 +223,7 @@ describe("Financeiro: duas assinaturas", () => {
     const lista = () => como<{ email: string; assinaturas: { meses: number; valor: number }[] }[]>("anon", "SELECT public.admin_assinaturas_duplicadas('dono@fc.test', $1) AS v", [chave]);
     await pagaMensal(); await pagaAnual();
     expect(await lista()).toEqual([]); // troca silenciosa não é duplicada
-    await db.exec("DELETE FROM public.assinatura_troca WHERE moeda = 'BRL'");
+    await db.exec("UPDATE public.assinatura_troca SET ativa = false WHERE moeda = 'BRL'");
     const [x] = (await lista())!;
     expect(x.email).toBe("ana@fc.test");
     expect(x.assinaturas.map((a) => [a.meses, a.valor])).toEqual([[1, 19.9], [12, 159.9]]);
@@ -258,6 +278,10 @@ describe("só a própria pessoa lê", () => {
     destino = "";
     expect((await pedir("ninguem@fc.test")).corpo).toEqual({ ok: true });
     expect(destino).toBe("");
+  });
+  it("códigos não comem a cota dos e-mails da venda (85 por dia somados)", async () => {
+    await pagaMensal(); await db.exec("INSERT INTO public.email_envios (tipo) SELECT 'boas_vindas' FROM generate_series(1, 85)");
+    expect((await pedir()).corpo).toEqual({ ok: false, erro: "limite" });
   });
   it("código de mais de 15 minutos não vale", async () => {
     await pagaMensal(); await pedir();

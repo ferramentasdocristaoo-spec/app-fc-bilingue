@@ -120,7 +120,7 @@ const MeuPerfilPage = () => {
   return (
     <PageShell title={t("perfil.titulo")}>
       <div className="massin">
-        {comChave && perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={setPerfil} aoPerderSessao={() => setComChave(false)} />}
+        {comChave && perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={(m) => setPerfil((p) => (p ? { ...p, ...m } : p))} aoPerderSessao={() => setComChave(false)} />}
         {!(comChave && perfil) && (
           <section className="mperfil-topo" aria-label={t("perfil.foto")}>
             <FotoPerfil foto={null} nome={nomeDoEmail(email)} className="mperfil-foto" />
@@ -178,7 +178,7 @@ const MeuPerfilPage = () => {
                   ))}
                 </ul>
                 {!cancelada && <p>{t("assinatura.encerra")}</p>}
-                <p className="massin-linha">{t("assinatura.checkout")}</p>
+                <p className="massin-linha">{t(cancelada ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
               </section>
             )}
             {of?.tipo === "maior" && <p>{t("assinatura.maisLongo")}</p>}
@@ -249,7 +249,7 @@ function Confirmar({ email, idioma, aoConfirmar }: { email: string; idioma: stri
 }
 
 /** Foto e nome de exibição. Só a própria pessoa vê (e o suporte, no Admin). */
-function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; perfil: Perfil; aoMudar: (p: Perfil) => void; aoPerderSessao: () => void }) {
+function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; perfil: Perfil; aoMudar: (m: Partial<Perfil>) => void; aoPerderSessao: () => void }) {
   const { t } = useTranslation();
   const [nome, setNome] = useState(perfil.nome ?? perfil.sugestao);
   const [img, setImg] = useState<HTMLImageElement | null>(null);
@@ -257,6 +257,7 @@ function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; 
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [erroNome, setErroNome] = useState<string | null>(null);
   const [feito, setFeito] = useState<"foto" | "nome" | "tirada" | null>(null);
+  const campoFoto = useRef<HTMLInputElement>(null);
   const [certeza, setCerteza] = useState(false);
   const mudou = nome.trim() !== (perfil.nome ?? "");
 
@@ -277,13 +278,13 @@ function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; 
     try {
       const { base64, mini } = exportar(img, r);
       const foto = await salvarFoto(email, base64, mini);
-      aoMudar({ ...perfil, foto: foto ?? mini }); setFeito("foto"); soltarFoto(img); setImg(null);
+      aoMudar({ foto: foto ?? mini }); setFeito("foto"); soltarFoto(img); setImg(null);
     } catch (e) { falhar(e, setErroFoto); } finally { setOcupado(null); }
   };
   const tirar = async () => {
     if (!certeza) { setCerteza(true); return; }
     setOcupado("foto"); setErroFoto(null); setFeito(null);
-    try { await tirarFoto(email); aoMudar({ ...perfil, foto: null }); setFeito("tirada"); }
+    try { await tirarFoto(email); aoMudar({ foto: null }); setFeito("tirada"); }
     catch (e) { falhar(e, setErroFoto); } finally { setOcupado(null); setCerteza(false); }
   };
   const salvar = async (ev: FormEvent) => {
@@ -291,7 +292,7 @@ function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; 
     const limpo = nomeValido(nome);
     if (!limpo) { setErroNome(t("perfil.erro_nome")); return; }
     setOcupado("nome"); setErroNome(null);
-    try { const n = await salvarNome(email, limpo); setNome(n); aoMudar({ ...perfil, nome: n, sugestao: "" }); setFeito("nome"); }
+    try { const n = await salvarNome(email, limpo); setNome(n); aoMudar({ nome: n, sugestao: "" }); setFeito("nome"); }
     catch (e) { falhar(e, setErroNome); } finally { setOcupado(null); }
   };
 
@@ -301,7 +302,7 @@ function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; 
         <FotoPerfil foto={perfil.foto} nome={perfil.nome || nome || nomeDoEmail(email)} className="mperfil-foto" />
         <div className="mperfil-botoes">
           <label className="ed-btn ed-btn-primary"><ImagePlus aria-hidden="true" />{t(perfil.foto ? "perfil.trocarFoto" : "perfil.escolherFoto")}
-            <input type="file" className="sr-only" accept="image/*" disabled={!!ocupado} onChange={(e) => void escolher(e)} /></label>
+            <input ref={campoFoto} type="file" className="sr-only" accept="image/*" disabled={!!ocupado} onChange={(e) => void escolher(e)} /></label>
           <label className="ed-btn ed-btn-ghost mperfil-camera"><Camera aria-hidden="true" />{t("perfil.tirarFoto")}
             <input type="file" className="sr-only" accept="image/*" capture="user" disabled={!!ocupado} onChange={(e) => void escolher(e)} /></label>
           {perfil.foto && <button type="button" className={`ed-btn ed-btn-ghost${certeza ? " is-certeza" : ""}`} disabled={!!ocupado} onClick={() => void tirar()}><Trash2 aria-hidden="true" />{t(certeza ? "perfil.removerCerteza" : "perfil.removerFoto")}</button>}
@@ -322,7 +323,7 @@ function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; 
         </form>
       </div>
 
-      {img && <EditorFoto img={img} ocupado={ocupado === "foto"} erro={erroFoto} onSalvar={(r) => void usar(r)} onFechar={fechar} />}
+      {img && <EditorFoto img={img} ocupado={ocupado === "foto"} erro={erroFoto} onSalvar={(r) => void usar(r)} onFechar={fechar} aoDevolverFoco={() => campoFoto.current?.focus()} />}
     </>
   );
 }

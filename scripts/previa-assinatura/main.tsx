@@ -50,7 +50,7 @@ async function simularNome() {
 }
 
 const css = `.pv{position:fixed;z-index:70;inset:0 0 auto;height:60px;background:#8a3b06;color:#fff;font:700 15px/1.2 system-ui;padding:6px 10px;display:flex;gap:10px;align-items:center;justify-content:space-between}
-.pv div{display:flex;gap:8px;min-width:0}.pv select,.pv button{min-height:48px;font:600 17px system-ui;color:#111;background:#fff;border:0;border-radius:10px;padding:0 10px}.pv select{max-width:52vw}.pv-corpo{padding-top:60px}.pv-corpo .h-dvh{height:calc(100dvh - 60px)}[role=dialog].tour,.app-tour,.push-invite{display:none!important}`;
+.pv div{display:flex;gap:8px;min-width:0}.pv select,.pv button{min-height:48px;font:600 17px system-ui;color:#111;background:#fff;border:0;border-radius:10px;padding:0 10px}.pv select{min-width:0;flex:1;max-width:60vw}.pv button{flex:none}.pv span{flex:none;max-width:84px}.pv-corpo{padding-top:60px}.pv-corpo .h-dvh{height:calc(100dvh - 60px)}[role=dialog].tour,.app-tour,.push-invite{display:none!important}`;
 function Previa() {
   const { theme, toggleTheme } = useTheme();
   const [caso, setCaso] = useState<Tela>("com-foto");

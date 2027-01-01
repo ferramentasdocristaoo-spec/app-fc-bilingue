@@ -948,7 +948,8 @@
     "pronto": "Pago confirmado. Tu plan ya cambió.",
     "carregando": "Cargando tu suscripción",
     "semRede": "Sin conexión ahora. Tu acceso sigue normal.",
-    "tentar": "Intentar de nuevo"
+    "tentar": "Intentar de nuevo",
+    "checkoutCancelada": "El pago se abre en otra pantalla, con el correo de tu cuenta. Usa ese mismo correo para que el acceso llegue aquí."
   },
   "perfil": {
     "titulo": "Mi perfil",

@@ -60,6 +60,7 @@ function lerCache(): Cache | null {
   return lido;
 }
 function gravarCache(c: Cache | null) {
+  if (c && !chaveDoAparelho(c.email)) return; // saiu da conta enquanto a resposta vinha
   try { if (c) localStorage.setItem(KEY, JSON.stringify(c)); else localStorage.removeItem(KEY); } catch { /* sem espaço: fica a inicial */ }
   ouvintes.forEach((f) => f());
 }
@@ -67,6 +68,7 @@ const cacheDe = (email: string): Cache => { const c = lerCache(); return c?.emai
 export const esquecerPerfil = () => gravarCache(null);
 
 async function lembrar(email: string, p: Perfil) {
+  const antes = lerCache();
   let mini: string | null = null;
   if (p.foto) {
     try {
@@ -75,8 +77,8 @@ async function lembrar(email: string, p: Perfil) {
       mini = miniatura(img);
     } catch { mini = cacheDe(email).mini; }
   }
-  // Saiu da conta enquanto a foto carregava: não grava.
-  if (chaveDoAparelho(email)) gravarCache({ email, nome: p.nome, mini, em: Date.now() });
+  // Salvou outro nome ou outra foto enquanto esta carregava: vale o mais novo.
+  if (lerCache() === antes) gravarCache({ email, nome: p.nome, mini, em: Date.now() });
 }
 
 const assinar = (f: () => void) => { ouvintes.add(f); window.addEventListener("storage", f); return () => { ouvintes.delete(f); window.removeEventListener("storage", f); }; };

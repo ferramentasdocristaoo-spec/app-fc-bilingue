@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { aplicarPlanos, autorizarAviso, chaveDoEvento, decidirSuspensao, idiomasDaCompra, lerCompra, planosComPeriodo, type CompraLida, type CompraDeIdiomas, type EstadoAcesso, type PlanoSku } from "./parse.ts";
+import { aplicarPlanos, autorizarAviso, chaveDoEvento, decidirSuspensao, idiomasDaCompra, lerCompra, planosComPeriodo, type CompraLida, type CompraDeIdiomas, type EstadoAcesso, type PlanoSku, fimDoDiaBrasilia } from "./parse.ts";
 import { emailDaVenda, type EstadoGravado } from "./email-venda.ts";
 import { lerConfig } from "../_shared/email/fila.ts";
 import { mascararEmail } from "../_shared/email/status.ts";
@@ -253,6 +253,13 @@ async function processar(supabase: Supa, compra: CompraLida, email: string, plan
     }
     // Reembolso da assinatura antiga de quem já paga uma mais nova: o acesso é da nova. Chargeback trava sempre.
     if (!soAdicional && compra.evento !== "chargeback" && (await eAssinaturaAntiga(supabase, email, compra.periodo.assinaturaId, "fc_assinatura_trocada"))) {
+      // Os dias devolvidos saem: o acesso vai até onde a assinatura que ficou está paga.
+      const { data: fim, error: fimErr } = await supabase.rpc("fc_fim_das_outras", { _email: email, _assinatura: compra.periodo.assinaturaId });
+      const ate = !fimErr && typeof fim === "string" ? fimDoDiaBrasilia(fim) : null;
+      if (ate && atual.expires_at && Date.parse(ate) < Date.parse(atual.expires_at)) {
+        const { error } = await supabase.from("approved_emails").update({ expires_at: ate, updated_at: new Date().toISOString() }).eq("id", atual.id);
+        if (error) { console.error("Erro ao tirar os dias devolvidos:", error); return naoAplicado(json({ error: "Erro ao atualizar a validade" }, 500)); }
+      }
       console.log(`${compra.evento} da assinatura antiga de ${mascararEmail(email)}: há uma mais nova paga, acesso mantido`);
       return { resposta: json({ success: true, action: "old_subscription", email }), aplicado: true, semEmail: true };
     }

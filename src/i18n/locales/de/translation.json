@@ -948,7 +948,8 @@
     "pronto": "Zahlung bestätigt. Dein Tarif ist umgestellt.",
     "carregando": "Dein Abo wird geladen",
     "semRede": "Gerade keine Verbindung. Dein Zugang bleibt aktiv.",
-    "tentar": "Erneut versuchen"
+    "tentar": "Erneut versuchen",
+    "checkoutCancelada": "Die Zahlung öffnet sich in einem anderen Fenster, mit der E-Mail-Adresse deines Kontos. Nutze dieselbe Adresse, damit der Zugang hier ankommt."
   },
   "perfil": {
     "titulo": "Mein Profil",
