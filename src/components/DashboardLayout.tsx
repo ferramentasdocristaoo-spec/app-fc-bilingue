@@ -17,6 +17,9 @@ import { appLogo } from "@/lib/branding";
 import { parentPath } from "@/lib/parent-path";
 import { PushBell, PushInvite, usePushBoot } from "@/components/PushCentral";
 import { AppTour } from "@/components/AppTour";
+import FotoPerfil from "@/components/FotoPerfil";
+import { useAuth } from "@/hooks/use-auth";
+import { nomeDoEmail, useMeuPerfil } from "@/lib/perfil";
 
 /** Hambúrguer do topo no celular: abre a mesma folha de cartõezinhos (MenuSheet) da aba Menu da barra inferior. */
 const MenuButton = ({ open, onOpen }: { open: boolean; onOpen: () => void }) => {
@@ -34,6 +37,15 @@ const MenuButton = ({ open, onOpen }: { open: boolean; onOpen: () => void }) => 
       <Menu className="!h-6 !w-6" strokeWidth={1.75} />
     </Button>
   );
+};
+
+/** Foto (ou inicial) da pessoa no topo: abre Meu perfil. */
+const PerfilDoTopo = () => {
+  const { t } = useTranslation();
+  const { email } = useAuth();
+  const { nome, mini } = useMeuPerfil(email, true);
+  if (!email) return null;
+  return <Link to="/meu-perfil" className="topo-perfil" aria-label={t("perfil.titulo")} title={t("perfil.titulo")}><FotoPerfil foto={mini} nome={nome || nomeDoEmail(email)} /></Link>;
 };
 
 const DashboardLayout = () => {
@@ -100,12 +112,13 @@ const DashboardLayout = () => {
                 variant="ghost"
                 size="icon"
                 onClick={toggleTheme}
-                className="text-ink-2 hover:bg-transparent hover:text-foreground"
+                className="hidden text-ink-2 hover:bg-transparent hover:text-foreground min-[420px]:inline-flex"
                 aria-label={theme === "dark" ? t("dashboard.lightMode") : t("dashboard.darkMode")}
                 title={theme === "dark" ? t("dashboard.lightMode") : t("dashboard.darkMode")}
               >
                 {theme === "dark" ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
               </Button>
+              <PerfilDoTopo />
             </div>
           </header>
           {/* "relative": sem isto, os textos só para leitor de tela (sr-only, posição absoluta) tomam a janela como

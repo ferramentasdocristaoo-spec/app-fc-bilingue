@@ -34,14 +34,22 @@ export async function lerAcesso(email: string): Promise<Acesso> {
   return { plano: d.plan ?? null, expiresAt: d.expires_at ?? null };
 }
 
+/** Chave deste aparelho para esta conta (ganha com o código do e-mail). Também abre o perfil. */
+export function chaveDoAparelho(email: string): string | null {
+  const g = ler<{ email: string; chave: string }>(CHAVE_KEY);
+  return g && g.email === email ? g.chave : null;
+}
+/** O servidor não aceitou a chave (venceu ou foi derrubada): a tela volta a pedir o código. */
+export const largarChave = () => gravar(CHAVE_KEY, null);
+
 /** null = este aparelho ainda não confirmou (ou a chave venceu). Lança em falha de rede. */
 export async function lerDetalhe(email: string): Promise<Detalhe | null> {
-  const g = ler<{ email: string; chave: string }>(CHAVE_KEY);
-  if (!g || g.email !== email) return null;
-  const { data, error } = await rpc("minha_assinatura", { _chave: g.chave });
+  const chave = chaveDoAparelho(email);
+  if (!chave) return null;
+  const { data, error } = await rpc("minha_assinatura", { _chave: chave });
   if (error) throw new Error("rede");
   const d = data as Detalhe | null;
-  if (!d || d.email?.toLowerCase() !== email) { gravar(CHAVE_KEY, null); return null; }
+  if (!d || d.email?.toLowerCase() !== email) { largarChave(); return null; }
   return d;
 }
 /** Saiu da conta: a chave não fica no aparelho. */
@@ -68,15 +76,35 @@ export async function confirmarCodigo(email: string, codigo: string): Promise<Er
   return null;
 }
 
+// ---------- Onde a KawaiPay troca o plano sozinha ----------
 /**
- * Planos mais longos no produto que a pessoa já paga, com o e-mail preenchido.
- * null = ainda não dá para saber o produto (fora do Brasil, a moeda só vem no detalhe).
- * Acesso sem data de fim não vê planos: comprar trocaria "sem fim" por uma data.
+ * Só nessas moedas o botão leva direto à compra: nas outras, comprar outro plano deixaria duas assinaturas cobrando.
+ * A configuração é uma só: a tabela assinatura_troca do banco (ligar ou desligar o Brasil = uma linha lá). Se a leitura
+ * falhar, a lista vem vazia e a tela manda para o WhatsApp. pronto = false: o SQL 20261231010000 ainda não rodou.
  */
-export function opcoes(acesso: Acesso, detalhe: Detalhe | null, email: string): OpcaoPlano[] | null {
-  if (!acesso.expiresAt) return [];
-  const l = planosParaMudar(detalhe?.sku, acesso.plano);
-  return l && l.map((o) => ({ ...o, url: comEmail(o.url, email) }));
+export interface Troca { moedas: string[]; pronto: boolean }
+export async function lerTroca(): Promise<Troca> {
+  try {
+    const { data, error } = await rpc("fc_troca_moedas", {});
+    if (error) return { moedas: [], pronto: error.code !== "PGRST202" && error.code !== "42883" };
+    return { moedas: Array.isArray(data) ? data.map(String) : [], pronto: true };
+  } catch { return { moedas: [], pronto: true }; }
+}
+
+/**
+ * O que oferecer: planos (botão direto) | whatsapp (o suporte troca) | maior (já está no mais longo) | confirmar (falta o
+ * código: só o produto da compra diz a moeda e se a troca encerra o plano atual) | nada (acesso sem data de fim).
+ */
+export type Oferta = { tipo: "planos"; lista: OpcaoPlano[] } | { tipo: "whatsapp" | "maior" | "confirmar" | "nada" };
+export function oferta(acesso: Acesso, detalhe: Detalhe | null, troca: Troca, email: string): Oferta {
+  if (!acesso.expiresAt) return { tipo: "nada" };
+  if (!detalhe) return { tipo: troca.pronto ? "confirmar" : "whatsapp" };
+  const p = planosParaMudar(detalhe.sku, acesso.plano, detalhe.meses);
+  if (!p) return { tipo: "whatsapp" };
+  if (!p.lista.length) return { tipo: "maior" };
+  // Cancelada não cobra mais: não há o que encerrar, a compra é direta em qualquer caso.
+  if (detalhe.renova !== "nao" && !(p.mesmoProduto && troca.moedas.includes(p.moeda))) return { tipo: "whatsapp" };
+  return { tipo: "planos", lista: p.lista.map((o) => ({ ...o, url: comEmail(o.url, email) })) };
 }
 
 // ---------- Volta do checkout ----------

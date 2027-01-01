@@ -148,3 +148,21 @@ export async function lerCotacao(): Promise<Cotacao | null> {
     return g && Date.now() - g.em < 7 * 86_400_000 ? g : null;
   }
 }
+
+// ---------- Perfil no app: nome e foto (função perfil + migração 20270101010000) ----------
+export interface PerfilCliente { nome: string | null; foto: string | null }
+async function chamarPerfil(c: Creds, acao: "admin_ler" | "admin_tirar_foto", email: string): Promise<Partial<PerfilCliente>> {
+  for (let vez = 0; ; vez++) {
+    const admin_chave = c._admin_password ? await obterChave(c._admin_email, c._admin_password) : "";
+    const { data, error } = await supabase.functions.invoke("perfil", { body: { acao, email, admin_email: c._admin_email, admin_chave } });
+    const d = data as ({ ok?: boolean; erro?: string } & Partial<PerfilCliente>) | null;
+    if (!error && d?.ok) return d;
+    if (d?.erro !== "acesso") throw new ErroReceita("rede");
+    if (!c._admin_password || vez > 0) throw new ErroReceita("acesso");
+    chave = null; // chave vencida (12 h): pede outra uma única vez
+  }
+}
+/** null = ainda não publicado ou falhou: a ficha segue como sempre foi. */
+export const lerPerfilCliente = (c: Creds, email: string): Promise<PerfilCliente | null> =>
+  chamarPerfil(c, "admin_ler", email).then((d) => ({ nome: d.nome ?? null, foto: d.foto ?? null })).catch(() => null);
+export const tirarFotoCliente = async (c: Creds, email: string): Promise<void> => { await chamarPerfil(c, "admin_tirar_foto", email); };

@@ -222,3 +222,12 @@
 .adm-rc-pessoa::after { content: "›"; position: absolute; right: 6px; top: 50%; transform: translateY(-55%); font: 700 1.375rem/1 var(--font-ui); color: hsl(var(--gold-ink)); }
 .adm-rc-pessoa:hover b, .adm-rc-pessoa:focus-visible b { text-decoration-color: hsl(var(--gold-ink)); text-decoration-thickness: 2px; }
 .adm-rc-pessoa:focus-visible { outline: 2px solid hsl(var(--gold-ink)); outline-offset: 2px; }
+
+/* Nome e foto que o cliente escolheu no app (01/01/2027). */
+.adm-rc-av-foto { object-fit: cover; }
+.adm-rc-perfil { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; font-size: 1.0625rem; color: hsl(var(--ink)); }
+.adm-rc-perfil p { margin: 0; overflow-wrap: anywhere; }
+.adm-rc-perfil > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.adm-rc-perfil button { min-height: 48px; padding: 0 18px; border: 1.5px solid hsl(var(--ink-3)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--ink)); font: 600 1.0625rem/1.2 var(--font-ui); }
+.adm-rc-perfil button.is-perigo { border-color: hsl(var(--destructive)); background: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); }
+.adm-rc-perfil button:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }

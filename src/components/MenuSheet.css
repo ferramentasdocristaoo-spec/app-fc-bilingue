@@ -52,6 +52,8 @@
   padding: 2px 10px 10px 16px;
   border-bottom: 1px solid hsl(var(--rule-soft));
 }
+.msheet-foto { flex: none; border-radius: 50%; text-decoration: none; }
+.msheet-foto:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .msheet-avatar {
   flex: none;
   display: grid;

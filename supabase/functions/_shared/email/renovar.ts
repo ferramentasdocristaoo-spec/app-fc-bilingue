@@ -179,19 +179,28 @@ const VALOR_FORA: Record<MesesPlano, number> = { 1: 12, 3: 33, 6: 60, 12: 108 };
 export interface OpcaoPlano { meses: MesesPlano; valor: number; porMes: number; moeda: string; url: string }
 
 /**
- * Planos mais longos que o atual, no produto que a pessoa JÁ paga. Fora do Brasil o produto sai do SKU gravado na compra
- * (é ele que diz a moeda); sem SKU conhecido devolve null: nunca chuta a moeda pelo idioma.
+ * Assinaturas antigas do Brasil (mensal 10889 e os três produtos 10610 a 10612): a compra de hoje é no 10609, que para a
+ * KawaiPay é OUTRO produto, e ela só encerra a antiga dentro do mesmo produto. Nelas a troca é pelo suporte.
  */
-export function planosParaMudar(sku: string | null | undefined, plano: string | null | undefined): OpcaoPlano[] | null {
-  const prod = (sku ? SKU_PRODUTO[sku] : undefined) ?? (ehBr(plano) ? P.br_planos : undefined);
-  if (!prod) return null;
-  const atual = mesesDoPlano(plano) ?? 1;
+const SKU_DE_OUTRO_PRODUTO = new Set([
+  "KS10874", "222f90b2-8cc3-4c2c-859b-1fea4974d5e7", "KS10595", "767e7c85-a369-4b9b-a934-d620387c1e6c",
+  "KS10596", "7ea7868a-266b-412b-bc52-bb5e1724ffb1", "KS10597", "873a311c-efed-4e76-99f7-a8d45ccea7ba",
+]);
+
+/**
+ * Planos mais longos que o atual, no produto que a pessoa JÁ paga (nunca o plano que ela já tem: para a KawaiPay, igual não
+ * é troca). O produto sai do SKU gravado na compra (é ele que diz a moeda); sem SKU conhecido ou sem saber o período atual
+ * devolve null: nunca chuta. `meses` é o período da última cobrança, para plano com nome antigo.
+ * mesmoProduto = false: comprar aqui NÃO encerra a assinatura atual.
+ */
+export function planosParaMudar(sku: string | null | undefined, plano: string | null | undefined, meses?: number | null): { moeda: string; mesmoProduto: boolean; lista: OpcaoPlano[] } | null {
+  const prod: Produto | undefined = sku ? SKU_PRODUTO[sku] : undefined;
+  const atual = mesesDoPlano(plano) ?? meses;
+  if (!prod || !atual) return null;
   const valores = prod.moeda === "BRL" ? VALOR_BR : VALOR_FORA;
-  return ([3, 6, 12] as const).filter((m) => m > atual).map((m) => {
-    const preco = (prod as Produto).precos[m];
-    return {
-      meses: m, valor: valores[m], porMes: Math.round(Math.round(valores[m] * 100) / m) / 100, moeda: prod.moeda,
-      url: `${CK}/${prod.id}${preco ? `?price=${preco}` : ""}`,
-    };
-  });
+  const lista = ([3, 6, 12] as const).filter((m) => m > atual).map((m) => ({
+    meses: m, valor: valores[m], porMes: Math.round(Math.round(valores[m] * 100) / m) / 100, moeda: prod.moeda,
+    url: `${CK}/${prod.id}${prod.precos[m] ? `?price=${prod.precos[m]}` : ""}`,
+  }));
+  return { moeda: prod.moeda, mesmoProduto: !SKU_DE_OUTRO_PRODUTO.has(sku!), lista };
 }

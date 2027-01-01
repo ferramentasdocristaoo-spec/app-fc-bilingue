@@ -77,6 +77,7 @@ const cancela = (extra: Record<string, unknown> = {}) => aviso("assinatura_cance
 const TROCA = { cancel_reason: "troca_de_plano", new_subscription_id: ANUAL };
 const ana = async () => (await db.query<{ plan: string; expires_at: Date; bloqueado: boolean; assinatura_status: string }>("SELECT * FROM public.approved_emails WHERE email = 'ana@fc.test'")).rows[0];
 const emails = async () => (await db.query<{ tipo: string }>("SELECT tipo FROM public.email_envios ORDER BY id")).rows.map((x) => x.tipo);
+const ligarBrasil = () => db.exec("INSERT INTO public.assinatura_troca VALUES ('BRL', '2026-12-01') ON CONFLICT (moeda) DO UPDATE SET desde = excluded.desde");
 const classes = async () => (await db.query<{ classe: string }>("SELECT classe FROM public.receita_eventos WHERE chave LIKE 'cancelamento:%'")).rows.map((x) => x.classe);
 const vivas = async () => (await db.query<{ assinatura: string }>("SELECT assinatura FROM public.fc_assinaturas_vivas('ana@fc.test') ORDER BY desde")).rows.map((x) => x.assinatura);
 async function como<T>(papel: string, sql: string, params: unknown[] = []) {
@@ -89,9 +90,10 @@ beforeAll(async () => {
   for (const m of ["20261121010000_admin_sessao_e_push.sql", "20261227010000_receita.sql", "20261228010000_receita_consumo.sql", "20261229010000_receita_senha_dono.sql", "20261230010000_financeiro.sql"]) await db.exec(ler(m));
   await db.exec(NOVA);
   await db.exec(NOVA); // idempotente
+  await ligarBrasil();
   await db.exec(`
     ALTER TABLE public.sku_plans ADD COLUMN IF NOT EXISTS idiomas text[];
-    DELETE FROM public.sku_plans; INSERT INTO public.sku_plans (sku, plan_name, months, unlocks_languages) VALUES ('KS10594', 'br_mensal', 1, false), ('KS10834', 'intl_mensal', 1, false);
+    DELETE FROM public.sku_plans; INSERT INTO public.sku_plans (sku, plan_name, months, unlocks_languages) VALUES ('KS10594', 'br_mensal', 1, false), ('KS10834', 'intl_mensal', 1, false), ('KS10595', 'br_3m', 3, false);
     DROP TABLE IF EXISTS public.purchase_webhook_eventos, public.email_envios, public.email_automaticos, public.email_modelos, public.email_eventos, public.library_sku_products CASCADE;
     CREATE TABLE public.purchase_webhook_eventos (chave text PRIMARY KEY, email text, evento text, created_at timestamptz DEFAULT now());
     CREATE TABLE public.email_envios (id bigserial PRIMARY KEY, criado_em timestamptz DEFAULT now(), tipo text, origem text, idioma text, para text, nome text, conteudo jsonb, assunto text,
@@ -118,6 +120,20 @@ describe("troca de plano no webhook", () => {
     const esperado = new Date(antes); esperado.setUTCFullYear(esperado.getUTCFullYear() + 1);
     expect(Math.abs(+d.expires_at - +esperado)).toBeLessThan(2 * DIA);
     expect(d).toMatchObject({ plan: "br_12m", assinatura_status: "ativa" });
+    // Cancelamento silencioso (KawaiPay, cartão e Pix): nenhum aviso chega, e só a nova conta como viva.
+    expect(await vivas()).toEqual([ANUAL]);
+  });
+  it("troca no Pix: o antigo sai das vivas quando o novo é pago; com o Brasil desligado, os dois contam", async () => {
+    await pagaMensal();
+    await aviso("compra_aprovada", { subscription_id: ANUAL, billing_interval: "yearly", payment_method: "pix", amount: 159.9, acesso_valido_ate: dia(365) });
+    expect(await vivas()).toEqual([ANUAL]);
+    await db.exec("DELETE FROM public.assinatura_troca WHERE moeda = 'BRL'");
+    expect(await vivas()).toEqual([MENSAL, ANUAL]);
+    await ligarBrasil();
+  });
+  it("produto antigo do Brasil + plano novo: a KawaiPay não encerra o antigo, então os dois seguem contando", async () => {
+    await aviso("compra_aprovada", { product_sku: "KS10595", subscription_id: MENSAL, billing_interval: "quarterly", amount: 49.9, acesso_valido_ate: dia(20), event_time: new Date(Date.now() - 10 * DIA).toISOString() });
+    await pagaAnual();
     expect(await vivas()).toEqual([MENSAL, ANUAL]);
   });
   it("com o motivo, depois do pagamento da nova: nada muda, sem e-mail, não conta como cancelada", async () => {
@@ -185,14 +201,15 @@ describe("Financeiro: duas assinaturas", () => {
   it("lista a pessoa com a antiga primeiro; some quando a antiga é cancelada; cliente não lê", async () => {
     const chave = (await como<{ chave: string }>("anon", "SELECT public.admin_receita_entrar('dono@fc.test', 'senha-certa') AS v"))!.chave;
     const lista = () => como<{ email: string; assinaturas: { meses: number; valor: number }[] }[]>("anon", "SELECT public.admin_assinaturas_duplicadas('dono@fc.test', $1) AS v", [chave]);
-    await pagaMensal();
-    expect(await lista()).toEqual([]);
-    await pagaAnual();
+    await pagaMensal(); await pagaAnual();
+    expect(await lista()).toEqual([]); // troca silenciosa não é duplicada
+    await db.exec("DELETE FROM public.assinatura_troca WHERE moeda = 'BRL'");
     const [x] = (await lista())!;
     expect(x.email).toBe("ana@fc.test");
     expect(x.assinaturas.map((a) => [a.meses, a.valor])).toEqual([[1, 19.9], [12, 159.9]]);
     await cancela(TROCA);
     expect(await lista()).toEqual([]);
+    await ligarBrasil();
     await expect(como("anon", "SELECT public.admin_assinaturas_duplicadas('', '') AS v")).rejects.toThrow(/unauthorized/);
   });
 });

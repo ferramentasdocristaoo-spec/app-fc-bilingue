@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Drawer as DrawerPrimitive } from "vaul";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Mic, Library, Map, LogOut, Sun, Moon, X, Shield, HelpCircle, PlayCircle, CreditCard } from "lucide-react";
+import { BookOpen, FolderOpen, Search, Heart, Sparkles, MessageCircle, Users, Zap, Mic, Library, Map, LogOut, Sun, Moon, X, Shield, HelpCircle, PlayCircle, UserRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useIsAdmin } from "@/hooks/use-is-admin";
@@ -12,6 +12,8 @@ import { APP_LANGUAGES, matchAppLanguage } from "@/i18n/app-languages";
 import { LanguageFlags } from "@/components/LanguageFlags";
 import FontSizeSelector from "@/components/FontSizeSelector";
 import InstallButton from "@/components/InstallButton";
+import FotoPerfil from "@/components/FotoPerfil";
+import { nomeDoEmail, useMeuPerfil } from "@/lib/perfil";
 import { VIDEO_TUTORIAL_URL, abrirTour } from "@/lib/tour";
 import "./MenuSheet.css";
 
@@ -33,24 +35,6 @@ const Cross = () => (
 type Tool = { id: string; path: string; icon: LucideIcon | "cross"; title: string };
 type Group = { id: string; label: string; tools: Tool[] };
 
-/** Nome mostrado no topo: parte do e-mail antes do @, com as separações viradas em espaços. */
-function displayName(email: string | null): string {
-  if (!email) return "";
-  const local = email.split("@")[0] ?? "";
-  return local
-    .split(/[._\-+]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function initials(name: string): string {
-  const parts = name.split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
 interface MenuSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -67,7 +51,8 @@ export function MenuSheet({ open, onOpenChange }: MenuSheetProps) {
   const languageName = APP_LANGUAGES.find((l) => l.code === matchAppLanguage(language))?.name ?? "";
   const sizeNames = t("fontSize.names", { returnObjects: true }) as string[];
   const sizeName = sizeNames[["small", "medium", "large", "xlarge"].indexOf(fontSize)] ?? "";
-  const name = displayName(email) || t("appName");
+  const meu = useMeuPerfil(email);
+  const name = meu.nome || nomeDoEmail(email) || t("appName");
 
   const groups: Group[] = [
     {
@@ -138,7 +123,7 @@ export function MenuSheet({ open, onOpenChange }: MenuSheetProps) {
           <DrawerPrimitive.Title className="sr-only">{t("dashboard.menu")}</DrawerPrimitive.Title>
 
           <header className="msheet-head">
-            <span className="msheet-avatar" aria-hidden="true">{initials(name)}</span>
+            <Link to="/meu-perfil" className="msheet-foto" aria-label={t("perfil.titulo")} onClick={() => onOpenChange(false)}><FotoPerfil foto={meu.mini} nome={name} className="msheet-avatar" /></Link>
             <div className="msheet-who">
               <p className="msheet-user" title={email ?? undefined}>{name}</p>
               <p className="msheet-meta">
@@ -166,9 +151,10 @@ export function MenuSheet({ open, onOpenChange }: MenuSheetProps) {
             </Link>
           )}
 
-          <Link to="/minha-assinatura" className="msheet-admin" onClick={() => onOpenChange(false)}>
-            <CreditCard aria-hidden="true" />
-            <span>{t("assinatura.titulo")}</span>
+          <Link to="/meu-perfil" className="msheet-admin" onClick={() => onOpenChange(false)}>
+            <UserRound aria-hidden="true" />
+            <span>{t("perfil.titulo")}</span>
+            <span className="msheet-admin-desc">{t("perfil.resumo")}</span>
           </Link>
 
           <div ref={setBody} className="msheet-body" data-cols={cols}>

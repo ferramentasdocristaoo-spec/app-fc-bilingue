@@ -4,7 +4,7 @@ import { ChevronLeft, Copy, Loader2, MessageCircle, RotateCcw } from "lucide-rea
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Esqueleto, Vazio, fmt } from "../admin-ui";
 import { ErroCartao, Pill } from "./ReceitaComum";
-import { ErroReceita, lerConsumo, lerFicha, type Creds, type Falha, type Ficha } from "./receita-dados";
+import { ErroReceita, lerConsumo, lerFicha, lerPerfilCliente, tirarFotoCliente, type Creds, type Falha, type Ficha, type PerfilCliente } from "./receita-dados";
 import {
   custoIa, diasSeguidos, duracao, horarioPreferido, idiomaDoCliente, intensidade, linhaDoTempo, linkDePagamento, mensagemPronta, nomeAparelho,
   nomeCapitulo, ORDEM_ACOES, ROTULO_ACAO, saudeDoCliente, type Consumo,
@@ -81,6 +81,31 @@ export function FichaCliente({ creds, email, onUnauthorized, onVoltar }: Props) 
   return <FichaConteudo ficha={ficha} consumo={consumo} falhaConsumo={falhaConsumo} aba={aba} setAba={setAba} voltar={voltar} titulo={titulo} creds={creds} onUnauthorized={onUnauthorized} />;
 }
 
+/** Nome que a pessoa escolheu no app e o botão de tirar uma foto imprópria (não tem volta: o arquivo é apagado). */
+function PerfilNoApp({ perfil, creds, email, onTirada, onUnauthorized }: { perfil: PerfilCliente; creds: Creds; email: string; onTirada: () => void; onUnauthorized: () => void }) {
+  const [certeza, setCerteza] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const tirar = async () => {
+    setOcupado(true);
+    try { await tirarFotoCliente(creds, email); onTirada(); toast.success("Foto removida."); }
+    catch (e) { if (e instanceof ErroReceita && e.tipo === "acesso") onUnauthorized(); toast.error("Não deu para remover a foto agora. Tente de novo."); }
+    finally { setOcupado(false); setCerteza(false); }
+  };
+  return (
+    <div className="adm-rc-perfil">
+      <p>{perfil.nome ? <>Nome no app: <b>{perfil.nome}</b></> : "Ainda não escolheu o nome no app."}</p>
+      {perfil.foto && !certeza && <button type="button" onClick={() => setCerteza(true)}>Remover foto</button>}
+      {perfil.foto && certeza && (
+        <div role="group" aria-label="Remover a foto deste cliente?">
+          <span>Remover a foto? Não tem volta.</span>
+          <button type="button" className="is-perigo" disabled={ocupado} onClick={() => void tirar()}>{ocupado ? "Removendo" : "Sim, remover"}</button>
+          <button type="button" disabled={ocupado} onClick={() => setCerteza(false)}>Não</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titulo, creds, onUnauthorized }: {
   ficha: Ficha; consumo: Consumo | null; falhaConsumo: Falha | null; aba: Aba; setAba: (a: Aba) => void; voltar: React.ReactNode;
   titulo: React.RefObject<HTMLHeadingElement>; creds: Creds; onUnauthorized: () => void;
@@ -100,13 +125,20 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
   const msg = mensagemPronta(a, saude.tipo, nome, telefone, ficha.cobrancas);
   const linkPagar = linkDePagamento(a);
   const proxima = a && a.expires_at && ["em_dia", "vence_logo"].includes(a.situacao) ? a.expires_at : null;
+  const [perfil, setPerfil] = useState<PerfilCliente | null>(null);
+  useEffect(() => {
+    let vivo = true; setPerfil(null);
+    void lerPerfilCliente(creds, ficha.email).then((p) => { if (vivo) setPerfil(p); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ficha.email]);
   const sessoesMes = consumo?.sessoes.d30 ?? 0;
 
   return (
     <article className="adm-rc-ficha" data-editando aria-labelledby="rc-ficha-nome">
       {voltar}
       <header className="adm-rc-fi-topo">
-        <span className="adm-rc-av" aria-hidden="true">{(nome || ficha.email).trim().charAt(0).toUpperCase()}</span>
+        {perfil?.foto ? <img className="adm-rc-av adm-rc-av-foto" src={perfil.foto} alt="Foto do cliente no app" /> : <span className="adm-rc-av" aria-hidden="true">{(nome || ficha.email).trim().charAt(0).toUpperCase()}</span>}
         <div className="adm-rc-fi-quem">
           <h1 id="rc-ficha-nome" ref={titulo} tabIndex={-1}>{nome || ficha.email}</h1>
           <p>
@@ -118,6 +150,8 @@ function FichaConteudo({ ficha, consumo, falhaConsumo, aba, setAba, voltar, titu
         </div>
         {a && <Pill tom={TOM_SITUACAO[a.situacao]}>{ROTULO_SITUACAO[a.situacao]}</Pill>}
       </header>
+
+      {(perfil?.nome || perfil?.foto) && <PerfilNoApp perfil={perfil} creds={creds} email={ficha.email} onTirada={() => setPerfil({ ...perfil, foto: null })} onUnauthorized={onUnauthorized} />}
 
       <p className={`adm-rc-saude adm-rc-saude-${saude.tom || "neutro"}`}><b>{saude.titulo}</b> {saude.texto}</p>
 

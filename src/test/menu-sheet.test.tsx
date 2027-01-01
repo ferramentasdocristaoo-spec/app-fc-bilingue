@@ -45,9 +45,10 @@ describe("Menu do celular em cartõezinhos", () => {
     openMenu();
     const dialog = await screen.findByRole("dialog", { name: "Menu" });
     expect(tab).toHaveAttribute("aria-expanded", "true");
-    // Topo: nome a partir do e-mail, iniciais, idioma · Aa, Sair.
+    // Topo: nome a partir do e-mail, inicial (ou foto), idioma · Aa, Sair.
     expect(dialog).toHaveTextContent("Joao Pereira");
-    expect(dialog.querySelector(".msheet-avatar")).toHaveTextContent("JP");
+    expect(dialog.querySelector(".msheet-avatar")).toHaveTextContent("J");
+    for (const a of within(dialog).getAllByRole("link", { name: /Meu perfil|O meu perfil/ })) expect(a).toHaveAttribute("href", "/meu-perfil");
     expect(dialog.querySelector(".msheet-meta")).toHaveTextContent("Português (Portugal) · Aa");
     expect(within(dialog).getByRole("button", { name: "Sair" })).toBeInTheDocument();
     // Grupos iguais às etapas da Início.

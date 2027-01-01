@@ -17,3 +17,6 @@ verify_jwt = false
 
 [functions.email-eventos]
 verify_jwt = false
+
+[functions.perfil]
+verify_jwt = false

@@ -5,6 +5,7 @@ import { setLanguageManually } from "@/i18n";
 import { idiomasLiberados, lerIdiomasExtras, matchAppLanguage, setPlanoAtual, type PlanoAcesso } from "@/i18n/app-languages";
 import { CHECKOUT_IDIOMA_ABERTO_KEY } from "@/lib/liberar-idioma";
 import { esquecerAssinatura } from "@/lib/minha-assinatura";
+import { esquecerPerfil } from "@/lib/perfil";
 import { esquecerPushAoSair } from "@/lib/push";
 import { lembrarAdmin } from "@/hooks/use-is-admin";
 
@@ -245,6 +246,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     void esquecerPushAoSair().catch(() => {});
     lembrarAdmin(null);
     esquecerAssinatura();
+    esquecerPerfil();
     localStorage.removeItem(AUTH_KEY);
     setPlanoAtual(null);
     setEmail(null);
