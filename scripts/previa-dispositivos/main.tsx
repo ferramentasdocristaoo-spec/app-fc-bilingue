@@ -48,20 +48,24 @@ function Telas() {
 }
 const css = `.pv{position:fixed;z-index:70;inset:0 0 auto;height:60px;background:#8a3b06;color:#fff;font:700 15px/1.2 system-ui;padding:6px 10px;display:flex;gap:10px;align-items:center;justify-content:space-between}
 .pv div{display:flex;gap:8px;min-width:0}.pv select,.pv button{min-height:48px;font:600 17px system-ui;color:#111;background:#fff;border:0;border-radius:10px;padding:0 10px}.pv select{min-width:0;flex:1;max-width:62vw}.pv button{flex:none}.pv span{flex:none;max-width:84px}.pv-dica{margin:0;padding:12px 16px;background:#fff3d6;color:#3b2200;font:600 17px/1.4 system-ui}.pv-corpo{padding-top:60px}.pv-corpo .h-dvh{height:calc(100dvh - 60px)}.tour,.push-invite{display:none!important}`;
+// A prévia abre limpa, igual ao app (dono, 01/01/2027). ?barra=1 mostra o seletor de situações; ?cena=plano-bonus abre uma direto.
+const busca = new URLSearchParams(location.search);
+const COM_BARRA = busca.has("barra");
+const CENA_INICIAL = (CENAS.flatMap(([, l]) => l).find(([c]) => c === busca.get("cena"))?.[0] ?? "entrar") as Cena;
 function Previa() {
   const { theme, toggleTheme } = useTheme();
-  const [cena, setCena] = useState<Cena>("entrar");
+  const [cena, setCena] = useState<Cena>(CENA_INICIAL);
   const [vez, setVez] = useState(0);
   const dica = CENAS.flatMap(([, l]) => l).find(([c]) => c === cena)?.[2];
   const escolher = (c: Cena) => { usarCena(c); setCena(c); setVez((n) => n + 1); };
   return (
     <>
       <style>{css}</style>
-      <div className="pv"><span>DADOS DE EXEMPLO</span><div>
+      {COM_BARRA && <div className="pv"><span>DADOS DE EXEMPLO</span><div>
         <select aria-label="Situação" value={cena} onChange={(e) => escolher(e.target.value as Cena)}>{CENAS.map(([g, l]) => <optgroup key={g} label={g}>{l.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</optgroup>)}</select>
-        <button type="button" onClick={toggleTheme}>{theme === "dark" ? "Claro" : "Escuro"}</button></div></div>
-      <div className="pv-corpo" key={vez}>
-        {dica && <p className="pv-dica">{dica}</p>}
+        <button type="button" onClick={toggleTheme}>{theme === "dark" ? "Claro" : "Escuro"}</button></div></div>}
+      <div className={COM_BARRA ? "pv-corpo" : undefined} key={vez}>
+        {COM_BARRA && dica && <p className="pv-dica">{dica}</p>}
         {cena === "admin" ? <div className="adm-root"><main className="adm-main" style={{ padding: 16, maxWidth: 900, margin: "0 auto" }}><FichaCliente creds={{ _admin_email: "", _admin_password: "" }} email="ana.souza@exemplo.com" onUnauthorized={() => {}} /></main></div>
           : <AuthProvider><MemoryRouter initialEntries={[ROTA[cena] ?? "/"]}><Telas /></MemoryRouter></AuthProvider>}
       </div>
@@ -70,5 +74,5 @@ function Previa() {
   );
 }
 (window as unknown as { idiomaPrevia: (l: string) => void }).idiomaPrevia = (l) => void i18n.changeLanguage(l);
-usarCena("entrar");
+usarCena(CENA_INICIAL);
 void i18n.changeLanguage("pt-BR").then(() => createRoot(document.getElementById("root")!).render(<ThemeProvider><FontSizeProvider><TooltipProvider><Previa /></TooltipProvider></FontSizeProvider></ThemeProvider>));

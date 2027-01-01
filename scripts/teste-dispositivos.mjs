@@ -54,7 +54,7 @@ try {
     const pedir = async () => { await page.getByLabel("E-mail").fill("ana.exemplo@exemplo.com"); await page.getByRole("button", { name: "Entrar", exact: true }).click(); await page.getByLabel("Código de 6 números").waitFor(); };
     const digitar = async (c) => { await page.getByLabel("Código de 6 números").fill(c); await page.getByRole("button", { name: "Entrar", exact: true }).click(); };
     const espera = (t) => page.getByText(t).first().waitFor();
-    await page.goto(`http://localhost:${srv.address().port}/`);
+    await page.goto(`http://localhost:${srv.address().port}/?barra=1`);
 
     await pedir(); await foto("01-codigo"); await digitar("000000"); await espera(/Código errado/); await foto("02-codigo-errado");
     await digitar("123456"); await espera(/Você está dentro do app/);
