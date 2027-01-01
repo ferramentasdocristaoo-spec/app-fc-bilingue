@@ -180,7 +180,7 @@ const LoginPage = () => {
           {noCodigo ? (
             <div key="codigo" className="space-y-1.5 animate-fade-in">
               <Label htmlFor="login-codigo" className="ed-eyebrow">{t("assinatura.codigo")}</Label>
-              <CampoCodigo id="login-codigo" focar valor={codigo} aoMudar={setCodigo} erroId={textoErro ? "login-erro" : undefined} />
+              <CampoCodigo id="login-codigo" className="entrada-codigo" focar valor={codigo} aoMudar={setCodigo} erroId={textoErro ? "login-erro" : undefined} />
             </div>
           ) : <div key="email" className="space-y-1.5">
             <Label htmlFor="login-email" className="ed-eyebrow">{t("login.emailLabel")}</Label>
