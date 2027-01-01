@@ -1,6 +1,6 @@
 # Pendente para o Jarvis — App FC (wt-oficina, branch `oficina-pdf`)
 
-## 2027-01-01 · LOGIN COM CÓDIGO, DISPOSITIVOS, ABAS DO PERFIL E VENCIMENTO (Jafé) — NADA PUBLICADO
+## 2027-01-01 · LOGIN COM CÓDIGO, DISPOSITIVOS, ABAS DO PERFIL E VENCIMENTO (Jafé) — NO AR DESLIGADO desde 01/01 12h33 (8309f6f; passos 1 a 4 feitos, faltam 5, 6 e 7)
 Ramo local `login-aparelhos` (worktree `wt-aparelhos`), em cima de d3aa967 (Meu perfil, no ar desde 01/01 10h39). Sem push, deploy, SQL, e-mail ou notificação real. Prévia: palco `fc-aparelhos-2027-01-01` (a lista no topo troca a situação; código de exemplo 123456).
 
 **ANTES DE LIGAR (dono):** as páginas de venda no ar prometem **"Sem limite de aparelhos"** (BR, ES, FR, DE e PT, conferido em 01/01/2027). Trocar o texto antes e decidir o que vale para quem já comprou com essa promessa. Publicar desligado não muda o acesso de ninguém.
