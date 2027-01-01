@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { chaveDoDispositivo } from "@/lib/aparelho";
 import { offlineBible } from "@/lib/bible-offline/manager";
 
 /**
@@ -90,14 +91,16 @@ export async function fetchBibleChapter(
 
 /**
  * Cabeçalhos de identidade para o Worker: o access token do Supabase Auth quando há
- * sessão (link mágico); senão o e-mail do login antigo, aceito só durante a transição.
+ * sessão (link mágico); senão o e-mail do login antigo, junto com a chave do dispositivo quando o login
+ * por código está ligado (vai no Authorization, que o Worker antigo já aceita e ignora).
  */
 export async function contentAuthHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (token) return { Authorization: `Bearer ${token}` };
   const legacyEmail = typeof localStorage !== "undefined" ? localStorage.getItem(AUTH_EMAIL_KEY) : null;
-  return legacyEmail ? { "X-FC-Email": legacyEmail } : {};
+  const chave = chaveDoDispositivo(legacyEmail);
+  return legacyEmail ? { "X-FC-Email": legacyEmail, ...(chave ? { Authorization: `Bearer ${chave}` } : {}) } : {};
 }
 
 export type LibraryVolume = { title: string; content: string; language: string; word_count: number };
@@ -120,8 +123,10 @@ export async function fetchLibraryVolume(params: {
       return { data: null, error: "content_error" };
     }
   }
+  const aparelho = chaveDoDispositivo(params.email);
   const { data, error } = await supabase.functions.invoke("library-content", {
     body: {
+      ...(aparelho ? { aparelho } : {}),
       email: params.email,
       product_slug: params.productSlug,
       volume_slug: params.volumeSlug,

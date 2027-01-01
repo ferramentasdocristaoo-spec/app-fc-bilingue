@@ -6,7 +6,7 @@ import { Dock } from "@/components/Dock";
 import { LanguageFlags } from "@/components/LanguageFlags";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useTheme } from "@/hooks/use-theme";
-import { ArrowLeft, Sun, Moon, Menu } from "lucide-react";
+import { ArrowLeft, ChevronRight, Sun, Moon, Menu, ShieldQuestion } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import InstallButton from "@/components/InstallButton";
 import { usePageTracking } from "@/hooks/use-tracking";
@@ -19,6 +19,8 @@ import { PushBell, PushInvite, usePushBoot } from "@/components/PushCentral";
 import { AppTour } from "@/components/AppTour";
 import FotoPerfil from "@/components/FotoPerfil";
 import { useAuth } from "@/hooks/use-auth";
+import { nomeDoDispositivo } from "@/lib/aparelho";
+import "@/pages/MeuPerfil.css";
 import { nomeDoEmail, useMeuPerfil } from "@/lib/perfil";
 
 /** Hambúrguer do topo no celular: abre a mesma folha de cartõezinhos (MenuSheet) da aba Menu da barra inferior. */
@@ -46,6 +48,22 @@ const PerfilDoTopo = () => {
   const { nome, mini } = useMeuPerfil(email, true);
   if (!email) return null;
   return <Link to="/meu-perfil" className="topo-perfil" aria-label={t("perfil.titulo")} title={t("perfil.titulo")}><FotoPerfil foto={mini} nome={nome || nomeDoEmail(email)} /></Link>;
+};
+
+/** Alguém entrou num dispositivo novo: faixa no topo, com toque para responder em Meus dispositivos. */
+const AvisoFoiVoce = () => {
+  const { t } = useTranslation();
+  const { dispositivos } = useAuth();
+  const { pathname } = useLocation();
+  const aviso = dispositivos?.avisos[0];
+  if (!aviso || pathname === "/meu-perfil/dispositivos") return null;
+  return (
+    <Link to="/meu-perfil/dispositivos" className="faixa-aviso" role="status">
+      <ShieldQuestion aria-hidden="true" />
+      <span><b>{t("dispositivos.foiVoce")}</b> {t("dispositivos.novo")} {nomeDoDispositivo(aviso.aparelho, t)}</span>
+      <ChevronRight aria-hidden="true" />
+    </Link>
+  );
 };
 
 const DashboardLayout = () => {
@@ -124,7 +142,7 @@ const DashboardLayout = () => {
           {/* "relative": sem isto, os textos só para leitor de tela (sr-only, posição absoluta) tomam a janela como
               referência e fazem a página inteira rolar atrás do <main>. */}
           <main ref={mainRef} className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-            <div className={`${fontSizeClass} bnav-spacer`}><PushInvite /><Outlet /></div>
+            <div className={`${fontSizeClass} bnav-spacer`}><AvisoFoiVoce /><PushInvite /><Outlet /></div>
           </main>
           <BottomNav menuOpen={menuOpen} onMenuOpenChange={setMenuOpen} />
           {!isMobile && <Dock />}

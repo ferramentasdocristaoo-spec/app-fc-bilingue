@@ -40,7 +40,10 @@ export function chaveDoAparelho(email: string): string | null {
   return g && g.email === email ? g.chave : null;
 }
 /** O servidor não aceitou a chave (venceu ou foi derrubada): a tela volta a pedir o código. */
-export const largarChave = () => gravar(CHAVE_KEY, null);
+export const largarChave = () => { gravar(CHAVE_KEY, null); window.dispatchEvent(new Event(CONFERIR)); };
+/** Pede ao login (use-auth) para conferir de novo: a chave pode ter caído porque este dispositivo foi desconectado. */
+export const CONFERIR = "fc-conferir-dispositivo";
+export const guardarChave = (email: string, chave: string) => gravar(CHAVE_KEY, { email, chave });
 
 /** null = este aparelho ainda não confirmou (ou a chave venceu). Lança em falha de rede. */
 export async function lerDetalhe(email: string): Promise<Detalhe | null> {
@@ -55,12 +58,14 @@ export async function lerDetalhe(email: string): Promise<Detalhe | null> {
 /** Saiu da conta: a chave não fica no aparelho. */
 export const esquecerAssinatura = () => { gravar(CHAVE_KEY, null); gravar(ABERTO_KEY, null); };
 
-export type ErroCodigo = "errado" | "vencido" | "limite" | "envio";
+/** espera = esta pessoa já pediu vários códigos; limite = acabou a cota de e-mails do dia. */
+export type ErroCodigo = "errado" | "vencido" | "limite" | "espera" | "envio";
 async function chamar(corpo: Record<string, unknown>): Promise<{ erro: ErroCodigo } | { chave?: string }> {
   try {
     const { data, error } = await supabase.functions.invoke("minha-assinatura", { body: corpo });
-    const d = data as { ok?: boolean; erro?: string; chave?: string } | null;
+    const d = data as { ok?: boolean; erro?: string; chave?: string; detalhe?: string } | null;
     if (!error && d?.ok) return { chave: d.chave };
+    if (d?.detalhe === "espera") return { erro: "espera" };
     return { erro: d?.erro === "errado" || d?.erro === "vencido" || d?.erro === "limite" ? d.erro : "envio" };
   } catch { return { erro: "envio" }; }
 }

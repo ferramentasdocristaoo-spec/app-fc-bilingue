@@ -155,7 +155,7 @@ serve(async (req) => {
     const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const sb = createClient(supabaseUrl, supabaseServiceKey);
 
-    const { action, payload, adminCredentials } = await req.json();
+    const { action, payload, adminCredentials, aparelho } = await req.json();
 
     // Extract and validate language
     const lang = payload.lang || "pt-PT";
@@ -204,6 +204,16 @@ serve(async (req) => {
         isSessionAdmin = sessionAdmin === true;
       }
       if (!isSessionAdmin && (adminError || !isAdmin)) throw { status: 401, message: "Apenas o administrador pode gerar conteúdo da Jornada." };
+    }
+
+    // 01/01/2027: a IA custa dinheiro. Com o login por código ligado, só dispositivo conectado usa (fc_porta decide; desligado, passa
+    // como sempre). Banco ainda sem a função = como antes. O erro sai com 200 para a tela conseguir ler o motivo.
+    if (action !== "jornada-capitulo" && action !== "jornada-uso") {
+      const { data: porta, error: erroPorta } = await sb.rpc("fc_porta", { _chave: typeof aparelho === "string" ? aparelho : null, _email: null });
+      if (erroPorta && erroPorta.code !== "PGRST202") throw { status: 503, message: "Não deu para conferir o acesso agora. Tente de novo." };
+      if (!erroPorta && porta?.ok !== true) {
+        return new Response(JSON.stringify({ error: porta?.motivo ?? "aparelho" }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
     }
 
     const journeyDailyLimit = 50;

@@ -7,8 +7,10 @@ import { sha256Hex } from "./http";
  * - "legacy": login antigo só por e-mail (cabeçalho X-FC-Email), aceito apenas
  *   enquanto ALLOW_LEGACY_EMAIL = "true". Mesmo nível de confiança da função
  *   library-content atual, que recebia o e-mail no corpo.
+ * - "aparelho": login por código (01/01/2027): a chave do dispositivo vem como Bearer (64 hexadecimais).
+ *   Quem decide é a RPC fc_porta: com o login por código desligado, vale o e-mail, como antes.
  */
-export type Caller = { email: string; via: "jwt" | "legacy" };
+export type Caller = { email: string; via: "jwt" | "legacy" | "aparelho" };
 
 type JwtHeader = { alg?: string; kid?: string; typ?: string };
 type JwtPayload = {
@@ -117,10 +119,33 @@ export async function identifyCaller(req: Request, env: Env, deps: Deps): Promis
     }
   }
   if (env.ALLOW_LEGACY_EMAIL === "true") {
+    const chave = /^[0-9a-f]{64}$/.test(token) ? token : "";
     const email = (req.headers.get("X-FC-Email") ?? "").trim().toLowerCase();
-    if (email && EMAIL_RE.test(email)) return { email, via: "legacy" };
+    if (!chave && !(email && EMAIL_RE.test(email))) return null;
+    const porta = await consultarPorta(chave, email, env, deps);
+    if (porta === "sem_sql") return email && EMAIL_RE.test(email) ? { email, via: "legacy" } : null;
+    if (porta?.ok && porta.email && EMAIL_RE.test(porta.email)) return { email: porta.email, via: chave ? "aparelho" : "legacy" };
   }
   return null;
+}
+
+type Porta = { ok: boolean; email?: string | null };
+/** 1 min de cache: dispositivo desconectado perde o conteúdo em até 1 min. Banco fora do ar = não entra (null). */
+async function consultarPorta(chave: string, email: string, env: Env, deps: Deps): Promise<Porta | "sem_sql" | null> {
+  const args = { _chave: chave || null, _email: email };
+  const cacheKey = `https://rpc-cache.fc.internal/fc_porta/${await sha256Hex(JSON.stringify(args))}`;
+  const hit = await deps.cache.match(cacheKey);
+  if (hit) return (await hit.json()) as Porta;
+  const res = await deps.fetch(`${env.SUPABASE_URL.replace(/\/$/, "")}/rest/v1/rpc/fc_porta`, {
+    method: "POST",
+    headers: { apikey: env.SUPABASE_ANON_KEY, Authorization: `Bearer ${env.SUPABASE_ANON_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  if (res.status === 404) return "sem_sql"; // migração 20270102010000 ainda não rodou
+  if (!res.ok) return null;
+  const porta = (await res.json()) as Porta;
+  await deps.cache.put(cacheKey, new Response(JSON.stringify(porta), { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${porta.ok ? 60 : 10}` } }));
+  return porta;
 }
 
 /**

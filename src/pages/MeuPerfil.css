@@ -50,3 +50,54 @@
   .mperfil-topo > p, .mperfil-topo > .massin-erro { grid-column: 2; }
   .mperfil-botoes { display: flex; flex-wrap: wrap; }
 }
+
+/* Abas do perfil: uma linha só, também em alemão a 360 px. */
+.mperfil-abas { display: flex; gap: 4px; margin: 0 0 24px; border-bottom: 1px solid hsl(var(--rule)); }
+.mperfil-abas a {
+  display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 52px; padding: 6px 8px; border-bottom: 3px solid transparent; margin-bottom: -1px;
+  color: hsl(var(--ink-2)); font: 600 1rem/1.2 var(--font-ui); text-align: center; text-decoration: none;
+}
+.mperfil-abas a[aria-current] { border-color: hsl(var(--gold)); color: hsl(var(--ink)); }
+.mperfil-abas a:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; border-radius: 6px; }
+@media (min-width: 768px) { .mperfil-abas { max-width: 44rem; } .mperfil-abas a { flex: 0 0 auto; padding: 6px 20px; } }
+
+/* Dispositivos conectados */
+.disp-titulo { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+.disp-titulo span { flex: none; color: hsl(var(--ink-2)); font-weight: 600; }
+.disp-lista { display: grid; gap: 12px; margin: 8px 0 0; padding: 0; list-style: none; }
+.disp { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: start; padding: 16px; border: 1px solid hsl(var(--rule)); border-radius: 16px; background: hsl(var(--card)); }
+.disp.is-este { border: 2px solid hsl(var(--gold)); }
+.disp > svg { width: 28px; height: 28px; margin-top: 2px; color: hsl(var(--gold-ink)); }
+.disp > button { grid-column: 1 / -1; }
+.massin .disp-nome { font-size: 1.125rem; font-weight: 700; }
+.massin .disp-este { font-weight: 600; color: hsl(var(--gold-ink)); }
+.massin .disp-uso { color: hsl(var(--ink-2)); }
+.massin .is-certeza { border-color: hsl(var(--destructive)); color: hsl(var(--destructive)); }
+@media (min-width: 640px) {
+  .disp-lista .disp { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; }
+  .massin .disp > button { grid-column: auto; width: auto; min-width: 11rem; max-width: 16rem; margin: 0; }
+}
+
+/* "Foi você?" */
+.massin .fv-nome { margin: 6px 0; font-size: 1.25rem; font-weight: 700; }
+.massin .fv-nao { border-width: 2px; border-color: hsl(var(--destructive)); color: hsl(var(--destructive)); }
+.fv-botoes { display: grid; gap: 0 12px; }
+@media (min-width: 640px) { .fv-botoes { grid-template-columns: 1fr 1fr; } }
+.massin.fv-pagina { max-width: 30rem; margin: 0 auto; }
+.massin h1 { margin: 0 0 10px; font: 600 1.875rem/1.2 var(--font-display); }
+.massin h1:focus { outline: none; }
+.massin.fv-pagina p.massin-erro { margin: 0; }
+
+/* Entrada com código */
+.massin.entrada { gap: 24px; }
+.massin label.entrada-alheio { display: flex; gap: 14px; align-items: flex-start; min-height: 48px; margin-top: 18px; padding: 14px; border: 1px solid hsl(var(--rule)); border-radius: 14px; font-weight: 400; cursor: pointer; }
+.massin .entrada-alheio input[type="checkbox"] { flex: none; width: 26px; min-height: 26px; height: 26px; margin: 2px 0 0; accent-color: hsl(var(--ink)); }
+.entrada-alheio b { display: block; }
+.entrada-saida { width: 100%; margin: 0 0 24px; padding: 14px 16px; border-left: 3px solid hsl(var(--gold)); background: hsl(var(--gold-soft) / .45); color: hsl(var(--ink)); font: 500 1.0625rem/1.5 var(--font-ui); }
+.entrada-erro { margin: 0; color: hsl(var(--destructive)); font: 600 1.0625rem/1.5 var(--font-ui); }
+
+/* Faixa no topo das páginas: aviso de dispositivo novo e de vencimento */
+.faixa-aviso { display: flex; gap: 12px; align-items: center; min-height: 56px; margin: 12px 16px 0; padding: 12px 16px; border: 1.5px solid hsl(var(--gold)); border-radius: 14px; background: hsl(var(--card)); color: hsl(var(--ink)); font: 400 1.0625rem/1.45 var(--font-ui); text-decoration: none; }
+.faixa-aviso span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.faixa-aviso svg { flex: none; width: 24px; height: 24px; color: hsl(var(--gold-ink)); }
+.faixa-aviso:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }

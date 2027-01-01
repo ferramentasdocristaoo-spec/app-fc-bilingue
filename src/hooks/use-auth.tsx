@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
 import i18n from "i18next";
 import { supabase } from "@/integrations/supabase/client";
 import { setLanguageManually } from "@/i18n";
 import { idiomasLiberados, lerIdiomasExtras, matchAppLanguage, setPlanoAtual, type PlanoAcesso } from "@/i18n/app-languages";
 import { CHECKOUT_IDIOMA_ABERTO_KEY } from "@/lib/liberar-idioma";
-import { esquecerAssinatura } from "@/lib/minha-assinatura";
+import { abrirDispositivo, emprestadoAcabou, entrarNoDispositivo, exigeCodigo, guardarProva, sairDoDispositivo, type Aviso, type Cheio, type ErroEntrada } from "@/lib/aparelho";
+import { CONFERIR, esquecerAssinatura } from "@/lib/minha-assinatura";
 import { esquecerPerfil } from "@/lib/perfil";
 import { esquecerPushAoSair } from "@/lib/push";
 import { lembrarAdmin } from "@/hooks/use-is-admin";
@@ -26,10 +27,21 @@ interface AuthContextType {
   /** Preenchido quando a assinatura venceu ou o e-mail foi bloqueado: o App mostra a tela de renovar. */
   denied: AccessDenied | null;
   clearDenied: () => void;
-  /** pending = "checkEmail" quando o link mágico foi enviado e falta o usuário clicar. */
-  signIn: (email: string, password?: string) => Promise<{ error: string | null; pending?: "checkEmail" }>;
+  /** pending = "checkEmail" quando o link mágico foi enviado e falta o usuário clicar; "codigo" quando falta o código do e-mail. */
+  signIn: (email: string, password?: string) => Promise<{ error: string | null; pending?: "checkEmail" | "codigo" }>;
+  /** Login com código (ou a senha de admin do dono). cheio = a pessoa precisa escolher qual dispositivo desconectar. */
+  entrar: (email: string, prova: { codigo?: string; senha?: string }, opcoes?: { tirar?: string[]; temporario?: boolean }) => Promise<{ erro?: ErroEntrada | "unavailable"; cheio?: Cheio }>;
+  /** O servidor tirou este dispositivo da conta: a tela de entrada explica e já traz o e-mail. */
+  saida: Saida | null;
+  /** Login com código ligado no servidor: mostra Meus dispositivos. */
+  dispositivos: { avisos: Aviso[] } | null;
+  reconferir: () => void;
   signOut: () => void;
 }
+
+export interface Saida { motivo: "codigo" | "desconectado" | "bloqueado"; email: string }
+/** De volta ao app depois deste tempo, confere de novo se o dispositivo continua conectado. */
+const RECONFERIR_MS = 15 * 60_000;
 
 export const AUTH_KEY = "fc-sermon-auth-email";
 
@@ -123,12 +135,26 @@ function aplicarPlano(plano: PlanoAcesso | null) {
   if (!liberados.includes(atual)) void setLanguageManually(liberados[0]);
 }
 
+/** Apaga deste dispositivo tudo o que é da conta (os esboços continuam, como sempre foi ao sair). */
+function esquecerConta() {
+  void esquecerPushAoSair().catch(() => {});
+  lembrarAdmin(null);
+  sairDoDispositivo();
+  esquecerAssinatura();
+  esquecerPerfil();
+  localStorage.removeItem(AUTH_KEY);
+  setPlanoAtual(null);
+}
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [email, setEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState<AccessDenied | null>(null);
+  const [saida, setSaida] = useState<Saida | null>(null);
+  const [dispositivos, setDispositivos] = useState<{ avisos: Aviso[] } | null>(null);
+  const reconferir = useCallback(() => window.dispatchEvent(new Event(CONFERIR)), []);
 
   useEffect(() => {
     let active = true;
@@ -171,11 +197,33 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
 
     if (AUTH_MODE === "email") {
+      // "Este computador não é meu": o navegador foi fechado (ou passaram 12 h). Sai antes de mostrar qualquer coisa.
+      if (emprestadoAcabou()) esquecerConta();
       const saved = localStorage.getItem(AUTH_KEY);
-      if (saved) setEmail(saved); // abre já (também sem internet) e confere em seguida
+      if (saved) { guardarProva(saved); setEmail(saved); } // abre já (também sem internet) e confere em seguida
       setLoading(false);
-      if (saved) void checkAccess(saved).then((info) => aplicarStatus(saved, info)).catch(() => { /* sem rede */ });
-      return () => { active = false; pararDeOuvir(); };
+      let ultima = 0;
+      const conferir = async () => {
+        const atual = localStorage.getItem(AUTH_KEY);
+        if (!atual) return;
+        ultima = Date.now();
+        if (emprestadoAcabou()) { esquecerConta(); setDispositivos(null); setEmail(null); return; }
+        const info = await checkAccess(atual);
+        if (localStorage.getItem(AUTH_KEY) !== atual) return; // saiu enquanto a resposta vinha
+        await aplicarStatus(atual, info);
+        if (info.status !== "ok") return;
+        const ap = await abrirDispositivo(atual, i18n.resolvedLanguage || i18n.language || "pt-PT");
+        if (!active || localStorage.getItem(AUTH_KEY) !== atual) return;
+        if (ap.exigir === false) { setDispositivos(null); return; }
+        if (ap.status === "ok") { setDispositivos({ avisos: ap.avisos }); return; }
+        esquecerConta(); setDispositivos(null); setEmail(null); setSaida({ motivo: ap.status, email: atual });
+      };
+      const tentar = () => void conferir().catch(() => { /* sem rede: fica como está */ });
+      const voltou = () => { if (document.visibilityState === "visible" && Date.now() - ultima > RECONFERIR_MS) tentar(); };
+      tentar();
+      window.addEventListener(CONFERIR, tentar);
+      document.addEventListener("visibilitychange", voltou);
+      return () => { active = false; pararDeOuvir(); window.removeEventListener(CONFERIR, tentar); document.removeEventListener("visibilitychange", voltou); };
     }
 
     const applySession = async (sessionEmail: string | null | undefined) => {
@@ -235,20 +283,34 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return { error: null, pending: "checkEmail" as const };
     }
 
-    aplicarPlano(info.plano);
-    localStorage.setItem(AUTH_KEY, normalizedEmail);
-    setEmail(normalizedEmail);
+    try { if (await exigeCodigo()) return { error: null, pending: "codigo" as const }; } catch { return { error: "unavailable" }; }
+    concluir(normalizedEmail, info.plano);
     return { error: null };
+  };
+
+  const concluir = (quem: string, plano: PlanoAcesso | null) => {
+    aplicarPlano(plano);
+    localStorage.setItem(AUTH_KEY, quem);
+    setSaida(null);
+    setEmail(quem);
+  };
+
+  const entrar: AuthContextType["entrar"] = async (inputEmail, prova, opcoes) => {
+    const quem = inputEmail.trim().toLowerCase();
+    const r = await entrarNoDispositivo(quem, prova, i18n.resolvedLanguage || i18n.language || "pt-PT", opcoes);
+    if (r.ok === false && !("desligado" in r)) return "cheio" in r ? { cheio: r.cheio } : { erro: r.erro };
+    // Desligado no servidor enquanto a pessoa digitava: entra como sempre, só com o e-mail.
+    const info = await checkAccess(quem);
+    if (info.status !== "ok") return { erro: info.status === "unavailable" ? "unavailable" : "sem_acesso" };
+    if (r.ok) setDispositivos({ avisos: [] });
+    concluir(quem, info.plano);
+    return {};
   };
 
   const signOut = () => {
     // O aparelho para de receber as mensagens desta conta e o atalho Admin some.
-    void esquecerPushAoSair().catch(() => {});
-    lembrarAdmin(null);
-    esquecerAssinatura();
-    esquecerPerfil();
-    localStorage.removeItem(AUTH_KEY);
-    setPlanoAtual(null);
+    esquecerConta();
+    setDispositivos(null);
     setEmail(null);
     if (AUTH_MODE !== "email") void supabase.auth.signOut();
   };
@@ -256,7 +318,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const clearDenied = () => setDenied(null);
 
   return (
-    <AuthContext.Provider value={{ email, loading, denied, clearDenied, signIn, signOut }}>
+    <AuthContext.Provider value={{ email, loading, denied, clearDenied, signIn, entrar, saida, dispositivos, reconferir, signOut }}>
       {children}
     </AuthContext.Provider>
   );

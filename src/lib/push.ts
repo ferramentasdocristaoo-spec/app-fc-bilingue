@@ -3,6 +3,7 @@
 // (vite-plugin-pwa), que importa /push-sw.js (quem desenha a notificação). O Firebase só gera o token do
 // aparelho; o token vai para o banco pela RPC push_inscrever.
 import { supabase } from "@/integrations/supabase/client";
+import { chaveDoDispositivo } from "@/lib/aparelho";
 import { FIREBASE_FC, FIREBASE_VAPID_PUBLICA, firebaseConfigurado } from "@/lib/firebase-config";
 
 export type EstadoPush =
@@ -15,7 +16,7 @@ export type EstadoPush =
 
 export type Plataforma = { so: "ios" | "android" | "outro"; versaoIos: number | null; inApp: boolean };
 
-const K_TOKEN = "fc-push-token", K_LIGADO = "fc-push-ligado", K_SYNC = "fc-push-sync";
+const K_TOKEN = "fc-push-token", K_LIGADO = "fc-push-ligado", K_SYNC = "fc-push-sync", K_CHAVE = "fc-push-dispositivo";
 const ls = {
   get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k: string, v: string | null) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* privado */ } },
@@ -68,15 +69,21 @@ async function tokenDoFirebase(): Promise<string> {
   return m.getToken(m.getMessaging(app), { serviceWorkerRegistration: reg, vapidKey: FIREBASE_VAPID_PUBLICA });
 }
 
+/** Só o começo da chave: diz se a inscrição foi feita com a chave de agora. */
+const marcaDaChave = (email: string) => chaveDoDispositivo(email)?.slice(0, 8) ?? null;
+
 async function enviarToken(token: string, email: string, lang: string) {
   const antigo = ls.get(K_TOKEN);
-  const { data, error } = await supabase.rpc("push_inscrever" as never, {
-    _email: email, _token: token, _antigo: antigo && antigo !== token ? antigo : null, _lang: lang, _plataforma: plataformaAtual().so,
+  // Com o login por código ligado, a inscrição fica presa a este dispositivo: só assim a pergunta "Foi você?" chega nele.
+  const chave = chaveDoDispositivo(email);
+  const { data, error } = await supabase.rpc((chave ? "aparelho_push" : "push_inscrever") as never, {
+    ...(chave ? { _chave: chave } : { _email: email }), _token: token, _antigo: antigo && antigo !== token ? antigo : null, _lang: lang, _plataforma: plataformaAtual().so,
   } as never);
   if (error || data !== "ok") throw new Error(String(error?.message ?? data ?? "inscrever"));
   ls.set(K_TOKEN, token);
   ls.set(K_LIGADO, "1");
   ls.set(K_SYNC, String(Date.now()));
+  ls.set(K_CHAVE, marcaDaChave(email));
 }
 
 /** Pede a permissão e liga. TEM de ser chamada direto no toque do botão (o iPhone exige o gesto). */
@@ -108,6 +115,7 @@ export async function desativarPush() {
     }
   } catch { /* fica desligado no aparelho mesmo assim */ }
   ls.set(K_TOKEN, null);
+  ls.set(K_CHAVE, null);
   avisar();
 }
 
@@ -117,7 +125,7 @@ export async function sincronizarPush(email: string, lang: string) {
   const ultimo = Number(ls.get(K_SYNC)) || 0;
   try {
     const token = await tokenDoFirebase();
-    if (token !== ls.get(K_TOKEN) || Date.now() - ultimo > 24 * 3600 * 1000) await enviarToken(token, email, lang);
+    if (token !== ls.get(K_TOKEN) || marcaDaChave(email) !== ls.get(K_CHAVE) || Date.now() - ultimo > 24 * 3600 * 1000) await enviarToken(token, email, lang);
   } catch { /* tenta na próxima abertura */ }
 }
 

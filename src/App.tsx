@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { LiberarIdiomaDialog } from "@/components/LiberarIdiomaDialog";
@@ -21,6 +21,7 @@ import MuralPage from "./pages/MuralPage.tsx";
 import VozDeDeusPage from "./pages/VozDeDeusPage.tsx";
 import PulpitoPage from "./pages/PulpitoPage.tsx";
 import BibliaPage from "./pages/BibliaPage.tsx";
+import FoiVocePage from "./pages/FoiVocePage.tsx";
 import LoginPage from "./pages/LoginPage.tsx";
 import AccessDeniedPage from "./pages/AccessDeniedPage.tsx";
 import LivrariaPage from "./pages/LivrariaPage.tsx";
@@ -60,6 +61,9 @@ const ProtectedRoutes = () => {
     );
   }
 
+  // Link do aviso "Foi você?": funciona sem estar conectado.
+  if (pathname === "/foi-voce") return <FoiVocePage />;
+
   if (loading) {
     return <Carregando />;
   }
@@ -95,8 +99,9 @@ const ProtectedRoutes = () => {
         <Route path="/livraria/:productSlug" element={<ColecaoPage />} />
         <Route path="/livraria/:productSlug/:volumeSlug" element={<LeitorPage />} />
         <Route path="/meu-perfil" element={<MeuPerfilPage />} />
-        {/* Link direto para Meu plano, dentro do perfil. */}
-        <Route path="/minha-assinatura" element={<MeuPerfilPage />} />
+        <Route path="/meu-perfil/:aba" element={<MeuPerfilPage />} />
+        {/* Endereço antigo de Meu plano (e-mails já enviados). */}
+        <Route path="/minha-assinatura" element={<Navigate to="/meu-perfil/planos" replace />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

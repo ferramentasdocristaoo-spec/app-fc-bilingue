@@ -9,7 +9,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const { email, product_slug, volume_slug, language } = await req.json();
+    const { email, product_slug, volume_slug, language, aparelho } = await req.json();
     if (!email || !product_slug || !volume_slug) {
       return new Response(JSON.stringify({ error: "missing_parameters" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -20,7 +20,15 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
-    const normalizedEmail = String(email).trim().toLowerCase();
+    // Login por código ligado: quem diz o e-mail é a chave do dispositivo (ver fc_porta na migração 20270102010000).
+    const { data: porta, error: erroPorta } = await supabase.rpc("fc_porta", { _chave: typeof aparelho === "string" ? aparelho : null, _email: String(email) });
+    const semSql = erroPorta?.code === "PGRST202";
+    if (!semSql && (erroPorta || porta?.ok !== true)) {
+      return new Response(JSON.stringify({ error: erroPorta ? "internal_error" : porta?.motivo }), {
+        status: erroPorta ? 503 : 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const normalizedEmail = semSql ? String(email).trim().toLowerCase() : String(porta.email);
 
     const { data: entitlement } = await supabase
       .from("library_entitlements")

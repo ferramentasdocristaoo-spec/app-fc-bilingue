@@ -1,11 +1,14 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { emLotes, enviarFcm, lerContaServico, tokenAcesso, type ResultadoFcm } from "./fcm.ts";
 import { chaveCache, idiomasParaTraduzir, lerRespostaTraducao, pedidoAnthropic, validarTraducoes } from "./traducao.ts";
+import { mandarVencimentos } from "./vencimento.ts";
 import { filtrarPublico, lerPublico, rotuloPublico, validarMensagem, type Acesso, type Inscricao, type Publico } from "./publico.ts";
 
 // Central de mensagens do FC (21/11/2026, Noé). Modelo da Fome Livre (FCM HTTP v1, um projeto Firebase por produto).
 // Ações (POST JSON { acao, ... }):
 //   aberto    { envio }                          público: o service worker avisa que tocaram na notificação
+//   vencimentos {}                               agendador: aviso de vencimento. Pública como a "limpar" do perfil: só manda o que
+//                                                o banco diz que é da hora, uma vez só; desligada em vencimento_config, não manda nada
 //   status    {}                                 admin: Firebase configurado? quantos aparelhos inscritos?
 //   contar    { publico }                        admin: quantas pessoas/aparelhos vão receber
 //   enviar    { publico, titulo, texto, link, confirmar }   admin: confirmar = nº de pessoas mostrado ao admin
@@ -144,6 +147,16 @@ Deno.serve(async (req) => {
     if (body?.acao === "aberto") {
       const envio = Number(body.envio);
       if (Number.isSafeInteger(envio) && envio > 0) await sb.rpc("push_marcar_aberto", { _envio: envio });
+      return json({ ok: true });
+    }
+
+    if (body?.acao === "vencimentos") {
+      const servico = lerContaServico(Deno.env.get("FCM_SERVICE_ACCOUNT"));
+      if (!servico) return json({ ok: false, error: "firebase_nao_configurado" }, 503);
+      const teste = Deno.env.get("FCM_TESTE") || undefined;
+      await tokenAcesso(servico, teste); // Firebase recusou: para aqui, sem gastar a vez de ninguém
+      const r = await mandarVencimentos(sb, (token, c) => enviarFcm(servico, token, c, APP_URL, teste));
+      console.log(`[push-send] vencimentos: ${r.pessoas} pessoa(s), ${r.entregues} aparelho(s)`);
       return json({ ok: true });
     }
 

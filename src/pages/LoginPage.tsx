@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,12 @@ import { appLogo } from "@/lib/branding";
 import { toast } from "@/hooks/use-toast";
 import { emailEDoDono, lembrarAdmin } from "@/hooks/use-is-admin";
 import { supabase } from "@/integrations/supabase/client";
+import { CampoCodigo } from "@/components/CampoCodigo";
+import { BotaoCerteza, LinhaDispositivo } from "@/components/ListaDispositivos";
+import { esteNavegador, nomeDoDispositivo, type Cheio, type ErroEntrada } from "@/lib/aparelho";
+import { pedirCodigo, type ErroCodigo } from "@/lib/minha-assinatura";
+import { WHATSAPP_PADRAO } from "../../supabase/functions/_shared/email/modelos";
+import "./MeuPerfil.css";
 
 const LoginPage = () => {
   const { t, i18n } = useTranslation();
@@ -21,7 +27,32 @@ const LoginPage = () => {
   const usePassword = AUTH_MODE === "password" || senhaDono;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const { signIn } = useAuth();
+  const { signIn, entrar, saida } = useAuth();
+  // Login com código (só quando ligado no servidor): e-mail → código → (sem vaga) escolher quem desconectar.
+  const [passo, setPasso] = useState<"email" | "codigo" | "cheio">("email");
+  const [codigo, setCodigo] = useState("");
+  const [alheio, setAlheio] = useState(false);
+  const [cheio, setCheio] = useState<Cheio | null>(null);
+  const [erroCodigo, setErroCodigo] = useState<ErroCodigo | ErroEntrada | "unavailable" | null>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const idioma = i18n.resolvedLanguage || i18n.language;
+  const navegador = esteNavegador();
+  useEffect(() => { if (saida) setEmail(saida.email); }, [saida]);
+  useEffect(() => { if (passo !== "email") titulo.current?.focus(); }, [passo]);
+
+  const mandarCodigo = async () => {
+    setLoading(true); setErroCodigo(null); setCodigo("");
+    const e = await pedirCodigo(email.trim().toLowerCase(), idioma);
+    // Mesmo sem conseguir mandar, o campo aparece: o suporte pode passar um código.
+    setErroCodigo(e); setPasso("codigo"); setLoading(false);
+  };
+  const tentarEntrar = async (tirar: string[] = []) => {
+    setLoading(true); setErroCodigo(null);
+    const r = await entrar(email, senhaDono ? { senha: password } : { codigo }, { tirar, temporario: alheio });
+    setLoading(false);
+    if (r.cheio) { setCheio(r.cheio); setPasso("cheio"); }
+    else if (r.erro) { setErroCodigo(r.erro); if (!senhaDono) setPasso("codigo"); else setPasso("email"); }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +92,11 @@ const LoginPage = () => {
 
     setLoading(true);
     const { error, pending } = await signIn(email, AUTH_MODE === "password" ? password : undefined);
+    if (pending === "codigo") {
+      // A senha de admin já provou quem é o dono: ele não precisa do código.
+      if (senhaDono) await tentarEntrar(); else await mandarCodigo();
+      return;
+    }
     if (pending === "checkEmail") toast({ title: t("login.checkEmail") });
     if (error) {
       const msgs: Record<string, string> = {
@@ -75,6 +111,53 @@ const LoginPage = () => {
     }
     setLoading(false);
   };
+
+  const textoErro = !erroCodigo ? null : erroCodigo === "limite" ? t("login.limite") : erroCodigo === "bloqueado" ? t("login.saida_bloqueado") : erroCodigo === "sem_acesso" ? t("login.errorNotApproved")
+    : erroCodigo === "unavailable" ? t("login.errorUnavailable") : t(`assinatura.erro_${erroCodigo}`);
+  const whats = <a className="ed-btn ed-btn-ghost massin-cheio" target="_blank" rel="noopener noreferrer" href={`${WHATSAPP_PADRAO}?text=${encodeURIComponent(t("login.mensagemSuporte", { email: email.trim(), interpolation: { escapeValue: false } }))}`}>{t("assinatura.ajuda")}</a>;
+
+  if (passo !== "email") {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-paper px-5 py-10">
+        <div className="massin w-full !max-w-md entrada">
+          <img src={appLogo(idioma)} alt={t("appName")} className="w-20 h-20 object-contain mx-auto" />
+          {passo === "codigo" ? (
+            <form onSubmit={(e) => { e.preventDefault(); if (codigo.length === 6 && !loading) void tentarEntrar(); }} noValidate>
+              <h1 ref={titulo} tabIndex={-1}>{t("login.codigoTitulo")}</h1>
+              {(!erroCodigo || !["limite", "envio", "espera"].includes(erroCodigo)) && <p>{t("login.codigoEnviado", { email: email.trim() })} {t("login.codigoUmaVez")}</p>}
+              {textoErro && <p id="login-erro" role="alert" className="massin-erro">{textoErro}</p>}
+              <label htmlFor="login-codigo">{t("assinatura.codigo")}</label>
+              <CampoCodigo id="login-codigo" valor={codigo} aoMudar={setCodigo} erroId={textoErro ? "login-erro" : undefined} />
+              {navegador.tipo === "computador" && (
+                <label className="entrada-alheio"><input type="checkbox" checked={alheio} onChange={(e) => setAlheio(e.target.checked)} /><span><b>{t("login.alheio")}</b>{t("login.alheioAjuda")}</span></label>
+              )}
+              <button type="submit" className="ed-btn ed-btn-primary massin-cheio" disabled={loading || codigo.length !== 6}>{loading && <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />}{t("login.button")}</button>
+              <button type="button" className="ed-btn ed-btn-ghost massin-cheio" disabled={loading} onClick={() => void mandarCodigo()}>{t("assinatura.outroCodigo")}</button>
+              {erroCodigo && erroCodigo !== "errado" && whats}
+              <button type="button" className="ed-btn ed-btn-ghost massin-cheio" disabled={loading} onClick={() => { setPasso("email"); setErroCodigo(null); setCodigo(""); }}>{t("login.outroEmail")}</button>
+            </form>
+          ) : cheio && (
+            <section aria-labelledby="login-cheio">
+              <h1 id="login-cheio" ref={titulo} tabIndex={-1}>{t(`login.cheio_${cheio.grupo}`, { max: cheio.max })}</h1>
+              <p>{t("login.cheioTexto")}</p>
+              {cheio.faltam > 1 && <p className="massin-soma">{t("login.cheioMais", { n: cheio.faltam })}</p>}
+              {navegador.sistema === "iphone" && cheio.aparelhos.some((a) => a.sistema === "iphone" && a.navegador === "safari" && !a.instalado) && <p className="massin-dica">{t("login.cheioIphone")}</p>}
+              {textoErro && <p role="alert" className="massin-erro">{textoErro}</p>}
+              <ul className="disp-lista">
+                {cheio.aparelhos.map((d) => (
+                  <LinhaDispositivo key={d.id} d={d}>
+                    <BotaoCerteza texto={t(cheio.faltam > 1 ? "dispositivos.desconectar" : "login.cheioBotao")} certeza={t("login.cheioCerteza")} rotulo={nomeDoDispositivo(d, t)} ocupado={loading} onSim={() => void tentarEntrar([d.id])} />
+                  </LinhaDispositivo>
+                ))}
+              </ul>
+              {whats}
+            </section>
+          )}
+          <LanguageSwitcher className="justify-center" variant="horizontal" />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-paper px-5 py-12">
@@ -93,6 +176,8 @@ const LoginPage = () => {
 
         <div className="ed-orn w-full !my-8" aria-hidden="true">✦</div>
 
+        {saida && <p role="status" className="entrada-saida">{t(`login.saida_${saida.motivo}`)}</p>}
+
         <form onSubmit={handleSubmit} className="w-full space-y-5" noValidate>
           <div className="space-y-1.5">
             <Label htmlFor="login-email" className="ed-eyebrow">{t("login.emailLabel")}</Label>
@@ -103,7 +188,7 @@ const LoginPage = () => {
               placeholder={t("login.emailPlaceholder")}
               value={email}
               onChange={(e) => { setEmail(e.target.value); if (senhaDono) { setSenhaDono(false); setPassword(""); } }}
-              className="h-11 bg-transparent"
+              className="h-12 bg-transparent text-[1.0625rem]"
             />
           </div>
 
@@ -117,11 +202,12 @@ const LoginPage = () => {
                 autoFocus={senhaDono}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-11 bg-transparent"
+                className="h-12 bg-transparent text-[1.0625rem]"
               />
             </div>
           )}
 
+          {textoErro && <p role="alert" className="entrada-erro">{textoErro}</p>}
           {error && (
             <p role="alert" className="text-sm text-destructive border-l-2 border-destructive pl-3 py-1">{error}</p>
           )}

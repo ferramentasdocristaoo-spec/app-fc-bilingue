@@ -147,11 +147,12 @@ export function PushInvite() {
 
 /** Uma vez por abertura: conta o "Agora não", confere o token e abre links pedidos pelo service worker. */
 export function usePushBoot() {
-  const { email } = useAuth();
+  const { email, dispositivos } = useAuth();
+  const comDispositivo = !!dispositivos; // o servidor acabou de reconhecer este dispositivo: liga a inscrição a ele
   const lang = useLangAtual();
   const navigate = useNavigate();
   useEffect(() => { contarAbertura(); }, []);
-  useEffect(() => { if (email) void sincronizarPush(email, lang); }, [email, lang]);
+  useEffect(() => { if (email) void sincronizarPush(email, lang); }, [email, lang, comDispositivo]);
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     const ouvir = (e: MessageEvent) => {

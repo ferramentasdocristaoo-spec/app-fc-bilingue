@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { supabase } from "@/integrations/supabase/client";
+import { chaveDoDispositivo } from "@/lib/aparelho";
+import { CONFERIR } from "@/lib/minha-assinatura";
 import { iniciarTrabalho } from "@/lib/atualizacao";
 import { ACAO_DA_IA, registrarUso } from "@/lib/uso";
 
@@ -17,9 +19,12 @@ export function useAi() {
     setFailed(false);
     const terminar = iniciarTrabalho();
     try {
+      const aparelho = chaveDoDispositivo();
       const { data, error } = await supabase.functions.invoke("ai-assistant", {
-        body: { action, payload: { ...payload, lang: i18n.language } },
+        body: { action, payload: { ...payload, lang: i18n.language }, ...(aparelho ? { aparelho } : {}) },
       });
+      // Este dispositivo foi desconectado: o login confere de novo e explica na tela de entrada.
+      if (data?.error === "aparelho" || data?.error === "acesso") window.dispatchEvent(new Event(CONFERIR));
 
       // Resposta sem conteúdo também é falha: sem isto a tela ficava em branco, sem aviso.
       if (error || data?.error || !data?.result) {
