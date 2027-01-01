@@ -21,6 +21,8 @@
     "codigoEnviado": "Enviamos un código de 6 números a {{email}}. Si no lo encuentras, mira en spam.",
     "codigoUmaVez": "Solo una vez en este dispositivo.",
     "outroEmail": "Usar otro correo",
+    "reenviar": "Reenviar código",
+    "reenviarEm": "¿No llegó? Puedes reenviarlo cuando termine el tiempo.",
     "alheio": "Esta computadora no es mía",
     "alheioAjuda": "La cuenta se cierra sola al cerrar el navegador o en un máximo de 12 horas.",
     "cheio_celular": "Ya estás en {{max}} móviles o tabletas",

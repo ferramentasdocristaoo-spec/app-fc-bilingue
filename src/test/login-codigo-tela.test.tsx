@@ -70,6 +70,15 @@ describe("entrar com código", () => {
     expect(await contentAuthHeaders()).toEqual({ "X-FC-Email": ANA, Authorization: `Bearer ${b.chave}` });
     fireEvent.click(screen.getByText("sair")); expect(chamou("aparelho_sair")).toEqual([{ _chave: b.chave }]); expect(JSON.stringify({ ...localStorage })).not.toContain("ana@");
   });
+  it("o código sai sozinho; reenviar só depois de 1:30, e a contagem recomeça", async () => {
+    tela(); entrarCom(); await screen.findByLabelText("Código de 6 números");
+    const pedidos = () => invoke.mock.calls.filter((c) => c[1].body.acao === "pedir").length;
+    expect(pedidos()).toBe(1); expect(screen.getByRole("timer")).toHaveTextContent(/1:(30|29)/); expect(screen.queryByRole("button", { name: "Reenviar código" })).toBeNull();
+    const agora = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 90_500);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    fireEvent.click(screen.getByRole("button", { name: "Reenviar código" }));
+    await waitFor(() => expect(pedidos()).toBe(2)); expect(await screen.findByRole("timer")).toHaveTextContent("1:30"); agora.mockRestore();
+  });
   it("sem vaga: lista, dois toques para desconectar e entra com a mesma chave; errado e limite têm saída", async () => {
     fn = (b) => b.acao === "pedir" ? ok({ ok: false, erro: "limite", detalhe: "limite" }) : ok({ ok: false, erro: "errado" });
     tela(); entrarCom();

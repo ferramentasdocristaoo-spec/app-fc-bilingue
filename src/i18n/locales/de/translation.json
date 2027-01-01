@@ -21,6 +21,8 @@
     "codigoEnviado": "Wir haben einen 6-stelligen Code an {{email}} gesendet. Wenn du ihn nicht findest, sieh im Spam nach.",
     "codigoUmaVez": "Nur einmal auf diesem Gerät.",
     "outroEmail": "Andere E-Mail-Adresse",
+    "reenviar": "Code erneut senden",
+    "reenviarEm": "Nichts angekommen? Nach Ablauf der Zeit kannst du ihn erneut senden.",
     "alheio": "Das ist nicht mein Computer",
     "alheioAjuda": "Das Konto meldet sich ab, wenn der Browser geschlossen wird, spätestens nach 12 Stunden.",
     "cheio_celular": "Du bist schon auf {{max}} Handys oder Tablets angemeldet",

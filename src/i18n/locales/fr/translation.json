@@ -21,6 +21,8 @@
     "codigoEnviado": "Nous avons envoyé un code à 6 chiffres à {{email}}. Si vous ne le trouvez pas, regardez dans les spams.",
     "codigoUmaVez": "Une seule fois sur cet appareil.",
     "outroEmail": "Utiliser un autre e-mail",
+    "reenviar": "Renvoyer le code",
+    "reenviarEm": "Rien reçu ? Vous pourrez le renvoyer à la fin du temps.",
     "alheio": "Cet ordinateur n'est pas à moi",
     "alheioAjuda": "Le compte se déconnecte à la fermeture du navigateur ou en 12 heures au plus.",
     "cheio_celular": "Vous êtes déjà sur {{max}} téléphones ou tablettes",

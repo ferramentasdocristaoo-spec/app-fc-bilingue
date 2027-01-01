@@ -21,6 +21,8 @@
     "codigoEnviado": "We sent a 6-digit code to {{email}}. If you can't find it, check your spam.",
     "codigoUmaVez": "Only once on this device.",
     "outroEmail": "Use another email",
+    "reenviar": "Resend code",
+    "reenviarEm": "Didn't get it? You can resend when the time is up.",
     "alheio": "This computer isn't mine",
     "alheioAjuda": "The account signs out by itself when the browser closes, or within 12 hours.",
     "cheio_celular": "You are already on {{max}} phones or tablets",

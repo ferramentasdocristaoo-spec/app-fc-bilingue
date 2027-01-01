@@ -11,6 +11,7 @@ import { toast } from "@/hooks/use-toast";
 import { emailEDoDono, lembrarAdmin } from "@/hooks/use-is-admin";
 import { supabase } from "@/integrations/supabase/client";
 import { CampoCodigo } from "@/components/CampoCodigo";
+import { ESPERA_REENVIO_MS, Reenviar } from "@/components/Reenviar";
 import { BotaoCerteza, LinhaDispositivo } from "@/components/ListaDispositivos";
 import { esteNavegador, nomeDoDispositivo, type Cheio, type ErroEntrada } from "@/lib/aparelho";
 import { pedirCodigo, type ErroCodigo } from "@/lib/minha-assinatura";
@@ -31,6 +32,7 @@ const LoginPage = () => {
   // Login com código (só quando ligado no servidor): e-mail → código → (sem vaga) escolher quem desconectar.
   const [passo, setPasso] = useState<"email" | "codigo" | "cheio">("email");
   const [codigo, setCodigo] = useState("");
+  const [reenviarAte, setReenviarAte] = useState(0);
   const [alheio, setAlheio] = useState(false);
   const [cheio, setCheio] = useState<Cheio | null>(null);
   const [erroCodigo, setErroCodigo] = useState<ErroCodigo | ErroEntrada | "unavailable" | null>(null);
@@ -44,6 +46,7 @@ const LoginPage = () => {
     setLoading(true); setErroCodigo(null); setCodigo("");
     const e = await pedirCodigo(email.trim().toLowerCase(), idioma);
     // Mesmo sem conseguir mandar, o campo aparece: o suporte pode passar um código.
+    setReenviarAte(e ? 0 : Date.now() + ESPERA_REENVIO_MS);
     setErroCodigo(e); setPasso("codigo"); setLoading(false);
   };
   const tentarEntrar = async (tirar: string[] = []) => {
@@ -221,7 +224,7 @@ const LoginPage = () => {
           </button>
           {noCodigo && (
             <div className="entrada-opcoes">
-              <button type="button" disabled={loading} onClick={() => void mandarCodigo()}>{t("assinatura.outroCodigo")}</button>
+              <Reenviar ate={reenviarAte} ocupado={loading} aoReenviar={() => void mandarCodigo()} />
               <button type="button" disabled={loading} onClick={() => { setPasso("email"); setErroCodigo(null); setCodigo(""); }}>{t("login.outroEmail")}</button>
               {erroCodigo && erroCodigo !== "errado" && whats}
             </div>
