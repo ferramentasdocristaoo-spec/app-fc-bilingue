@@ -40,6 +40,7 @@ export function MeusDispositivos({ email, aoPerderSessao, aoMudar, aoSair }: { e
       : <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("dispositivos.carregando")}</p>;
   }
   const grupos = (["celular", "computador"] as const).map((g) => ({ g, lista: dados.aparelhos.filter((a) => a.grupo === g) }));
+  const umGrupo = grupos.filter(({ lista }) => lista.length > 0).length === 1;
   const passou = grupos.some(({ g, lista }) => lista.length > dados.max[g]);
   const iphone = dados.aparelhos.some((a) => a.sistema === "iphone" || a.sistema === "ipad");
 
@@ -53,7 +54,7 @@ export function MeusDispositivos({ email, aoPerderSessao, aoMudar, aoSair }: { e
       <p>{t("dispositivos.resumo", { celular: dados.max.celular, computador: dados.max.computador, count: dados.max.computador })}</p>
       {passou && <p className="massin-soma">{t("dispositivos.excedente")}</p>}
       {grupos.filter(({ lista }) => lista.length > 0).map(({ g, lista }) => (
-        <section key={g} aria-labelledby={`disp-${g}`}>
+        <section key={g} className={`disp-grupo${umGrupo ? " is-unico" : ""}`} aria-labelledby={`disp-${g}`}>
           <div className="disp-titulo"><h2 id={`disp-${g}`}>{t(g === "celular" ? "dispositivos.celulares" : "dispositivos.computadores")}</h2><span>{t("dispositivos.conta", { n: lista.length, max: dados.max[g] })}</span></div>
           <ul className="disp-lista">
             {lista.map((d) => (

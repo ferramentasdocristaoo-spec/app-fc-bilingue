@@ -59,7 +59,7 @@
 }
 .mperfil-abas a[aria-current] { border-color: hsl(var(--gold)); color: hsl(var(--ink)); }
 .mperfil-abas a:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; border-radius: 6px; }
-@media (min-width: 768px) { .mperfil-abas { max-width: 44rem; } .mperfil-abas a { flex: 0 0 auto; padding: 6px 20px; } }
+@media (min-width: 768px) { .mperfil-abas a { flex: 0 0 auto; padding: 6px 20px; } }
 
 /* Dispositivos conectados */
 .disp-titulo { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
@@ -130,6 +130,45 @@ label.entrada-alheio { display: flex; gap: 14px; align-items: flex-start; min-he
 .plano-inclui li { display: flex; gap: 10px; align-items: flex-start; }
 .plano-inclui svg { flex: none; width: 22px; height: 22px; margin-top: 3px; color: hsl(var(--gold-ink)); }
 @media (min-width: 640px) { .plano-inclui { grid-template-columns: 1fr 1fr; } }
+
+/* Computador (dono, 01/01/2027): a tela inteira, em duas colunas. Abaixo de 1024 px continua uma coluna. */
+@media (min-width: 1024px) {
+  .mperfil-abas { margin-bottom: 32px; }
+  .mperfil-abas a { min-width: 11rem; font-size: 1.0625rem; }
+  .massin.mperfil-tela { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px 40px; align-items: start; }
+  .mperfil-tela > * { grid-column: 1 / -1; }
+  .mperfil-tela > a.massin-cheio, .mperfil-tela > button.massin-cheio { width: auto; min-width: 20rem; margin: 0; justify-self: start; }
+
+  /* Planos: o de hoje | mudar; o que inclui na largura toda. */
+  .mperfil-tela > .mperfil-plano { grid-column: 1; }
+  .mperfil-tela > section[aria-labelledby="massin-mudar"] { grid-column: 2; grid-row: 2; }
+  .mperfil-tela > section[aria-labelledby="massin-mudar"] h2 { margin-bottom: 12px; }
+  .mperfil-tela:not(:has(> section[aria-labelledby="massin-mudar"])) > .plano-inclui-sec { grid-column: 2; grid-row: 2; margin-top: 40px; }
+  .mperfil-tela.is-planos > [aria-live] { grid-row: 1; }
+  .mperfil-tela.is-planos > [aria-live]:empty { margin-bottom: -32px; }
+  .mperfil-tela > .mperfil-plano { grid-row: 2; }
+  .mperfil-tela:has(> section[aria-labelledby="massin-mudar"]) .plano-inclui { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 14px 28px; }
+  .plano-inclui-sec { padding: 24px; border: 1px solid hsl(var(--rule)); border-radius: 16px; background: hsl(var(--card)); }
+
+  /* Perfil: foto | nome e e-mail. */
+  .mperfil-tela > .mperfil-topo, .mperfil-tela > .mperfil-dados, .mperfil-tela > .mperfil-conta { padding: 28px; border: 1px solid hsl(var(--rule)); border-radius: 16px; background: hsl(var(--card)); }
+  .mperfil-tela > .mperfil-topo { grid-column: 1; grid-row: 1 / span 2; align-self: stretch; align-content: center; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .mperfil-tela > .mperfil-topo > p, .mperfil-tela > .mperfil-topo > .massin-erro { grid-column: 1; }
+  .mperfil-tela .mperfil-foto { width: 200px; height: 200px; font-size: 5rem; }
+  .mperfil-tela .mperfil-botoes { justify-content: center; }
+  .mperfil-tela > .mperfil-dados, .mperfil-tela > .mperfil-conta { grid-column: 2; }
+  .mperfil-tela .mperfil-dados .massin-cheio { width: auto; min-width: 14rem; }
+
+  /* Dispositivos: celulares e tablets | computadores. */
+  .mperfil-tela > .disp-grupo { grid-column: auto; }
+  .mperfil-tela > .disp-grupo.is-unico { grid-column: 1 / -1; }
+  .is-unico .disp-lista { grid-template-columns: 1fr 1fr; }
+}
+/* Meia janela: o botão desce para baixo do nome, para não espremer. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .mperfil-tela .disp-lista .disp { grid-template-columns: auto minmax(0, 1fr); }
+  .mperfil-tela .disp > button { grid-column: 1 / -1; width: 100%; max-width: none; margin-top: 12px; }
+}
 
 /* Vermelho com contraste de 7:1 no claro e no escuro (o do tema fica abaixo). */
 .massin, .entrada-erro { --alerta: 0 92% 84%; }

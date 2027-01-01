@@ -132,7 +132,7 @@ const MeuPerfilPage = () => {
           <Link key={a} to={a === "perfil" ? "/meu-perfil" : `/meu-perfil/${a}`} aria-current={a === aba ? "page" : undefined}>{t(a === "dispositivos" ? "dispositivos.titulo" : `dispositivos.aba_${a}`)}</Link>
         ))}
       </nav>
-      <div className="massin" key={aba}>
+      <div className={`massin mperfil-tela is-${aba}`} key={aba}>
         {aba === "perfil" && (
           <>
             {perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={(m) => setPerfil((p) => (p ? { ...p, ...m } : p))} aoPerderSessao={() => { setPerfil(null); void abrirPerfil(); }} />}
@@ -145,7 +145,7 @@ const MeuPerfilPage = () => {
                 )}
               </section>
             )}
-            <section aria-labelledby="mperfil-email">
+            <section className="mperfil-conta" aria-labelledby="mperfil-email">
               <h2 id="mperfil-email">{t("perfil.email")}</h2>
               <p className="mperfil-email">{email}</p>
               <p className="massin-dica">{t("perfil.emailAjuda")}</p>
@@ -238,7 +238,7 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, aoTent
           <p className="massin-linha">{t(cancelada ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
         </section>
       )}
-      {of?.tipo === "maior" && <p>{t("assinatura.maisLongo")}</p>}
+      {of?.tipo === "maior" && <p className="plano-maior">{t("assinatura.maisLongo")}</p>}
       {of?.tipo === "whatsapp" && (
         <section aria-labelledby="massin-mudar">
           <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
@@ -246,7 +246,7 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, aoTent
           <Whats forte texto={t("assinatura.queroMudar")} mensagem={t("assinatura.mensagem", { email, plano: nomeDoPlano, interpolation: { escapeValue: false } })} />
         </section>
       )}
-      <section aria-labelledby="massin-inclui">
+      <section className="plano-inclui-sec" aria-labelledby="massin-inclui">
         <h2 id="massin-inclui">{t("assinatura.inclui")}</h2>
         <ul className="plano-inclui">
           <li><Check aria-hidden="true" />{t("journey.title")}</li>
@@ -371,7 +371,7 @@ function FotoENome({ email, perfil, aoMudar, aoPerderSessao }: { email: string; 
         {erroFoto && !img && <p className="massin-erro" role="alert">{erroFoto}</p>}
       </section>
 
-      <div>
+      <div className="mperfil-dados">
         <h2><label htmlFor="mperfil-nome">{t("perfil.nome")}</label></h2>
         <form onSubmit={(e) => void salvar(e)} noValidate>
           <input id="mperfil-nome" autoComplete="name" maxLength={NOME_MAX} value={nome} disabled={ocupado === "nome"} aria-invalid={!!erroNome} aria-describedby="mperfil-nome-dica"
