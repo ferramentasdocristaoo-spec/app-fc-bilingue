@@ -105,7 +105,7 @@ export async function abrirDispositivo(email: string, idioma: string): Promise<A
   if (d.status === "ok") {
     if (guardado(email)?.chave === g.chave) { // não saiu da conta enquanto a resposta vinha
       gravar(KEY, { ...g, registrado: true });
-      if (d.confirmado) guardarChave(email, g.chave);
+      guardarChave(email, g.chave); // conectado basta para o Meu perfil; Meus dispositivos pede confirmado
     }
     return { exigir: true, status: "ok", confirmado: d.confirmado === true, avisos: d.avisos ?? [] };
   }

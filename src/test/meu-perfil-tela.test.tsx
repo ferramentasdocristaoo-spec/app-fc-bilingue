@@ -18,7 +18,7 @@ const abrirFoto = vi.fn();
 vi.mock("@/lib/recorte", async (orig) => ({ ...(await orig<object>()), abrirFoto: (...a: unknown[]) => abrirFoto(...a), exportar: () => ({ base64: "QUJD", mini: "data:image/jpeg;base64,QUJD" }), soltarFoto: () => {}, miniatura: () => "data:x" }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ email: "ana+fc@exemplo.com" }) }));
 
-let datas: Record<string, unknown> | null;
+let datas: Record<string, unknown> | null, abre = true;
 let acesso: Record<string, unknown>, detalhe: Record<string, unknown> | null, rede: boolean, moedas: string[] | null, perfil: Record<string, unknown>, envios: Record<string, unknown>[];
 const tela = (rota = "/meu-perfil") => render(<MemoryRouter initialEntries={[rota]}><Routes><Route path="/meu-perfil" element={<MeuPerfilPage />} /><Route path="/meu-perfil/:aba" element={<MeuPerfilPage />} /><Route path="/minha-assinatura" element={<Navigate to="/meu-perfil/planos" replace />} /></Routes></MemoryRouter>);
 const aba = (nome: string) => fireEvent.click(screen.getByRole("link", { name: nome }));
@@ -27,7 +27,7 @@ const comChave = () => localStorage.setItem("fc-assinatura-chave", JSON.stringif
 const links = () => screen.getAllByRole("link").map((a) => a.getAttribute("href")!).filter((h) => h.includes("/checkout/"));
 
 beforeEach(async () => {
-  localStorage.clear(); await i18n.changeLanguage("pt-BR"); rede = true;
+  localStorage.clear(); await i18n.changeLanguage("pt-BR"); rede = true; abre = true;
   acesso = { status: "ok", plan: "br_mensal", expires_at: FIM, idiomas_liberados: false, idiomas_extras: [] };
   detalhe = { email: "ana+fc@exemplo.com", plano: "br_mensal", sku: "KS10594", expires_at: FIM, moeda: "BRL", valor: 19.9, meses: 1, renova: "sim" };
   moedas = ["BRL", "EUR", "GBP", "USD"]; envios = []; datas = null;
@@ -35,6 +35,7 @@ beforeEach(async () => {
   rpc.mockReset().mockImplementation(async (n: string) => {
     if (!rede) return { data: null, error: { message: "Failed to fetch" } };
     if (n === "fc_troca_moedas") return moedas ? { data: moedas, error: null } : { data: null, error: { code: "PGRST202" } };
+    if (n === "perfil_abrir") return { data: abre, error: null };
     if (n === "meu_plano") return { data: datas, error: null };
     return { data: n === "app_access_info" ? acesso : detalhe, error: null };
   });
@@ -50,23 +51,15 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("Meu perfil: foto e nome", () => {
-  it("sem confirmar: inicial, e-mail e plano aparecem; foto, nome e preços só depois do código", async () => {
+  it("conectado: abre e edita direto, sem pedir código (dono, 01/01/2027)", async () => {
     tela();
-    expect(await screen.findByRole("button", { name: "Receber o código" })).toBeInTheDocument();
-    aba("Planos"); expect(await screen.findByText("Mensal")).toBeInTheDocument(); expect(links()).toEqual([]); aba("Perfil");
-    expect(screen.getByText("ana+fc@exemplo.com")).toBeInTheDocument();
-    expect(document.querySelector(".mperfil-foto")).toHaveTextContent("A");
-    expect(screen.queryByLabelText("Seu nome")).toBeNull(); expect(links()).toEqual([]);
-    expect(envios).toEqual([]); // sem chave, o servidor nem é chamado
-    fireEvent.click(screen.getByRole("button", { name: "Receber o código" }));
-    fireEvent.change(await screen.findByLabelText("Código de 6 números"), { target: { value: "12 34-56" } });
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
-    expect(await screen.findByLabelText("Seu nome")).toHaveValue("Ana Lima");
-    aba("Planos");
-    expect(await screen.findByText("Renova sozinho no cartão.")).toBeInTheDocument();
-    expect(links()).toHaveLength(3);
-    expect(envios[1]).toEqual({ f: "minha-assinatura", acao: "confirmar", email: "ana+fc@exemplo.com", codigo: "123456" });
-    expect(envios[2]).toEqual({ f: "perfil", acao: "ler", chave: "a".repeat(64) });
+    const campo = await screen.findByLabelText("Seu nome");
+    fireEvent.change(campo, { target: { value: "Ana" } }); fireEvent.submit(campo.closest("form")!);
+    await waitFor(() => expect(envios.at(-1)).toMatchObject({ f: "perfil", acao: "nome", nome: "Ana" }));
+    aba("Planos"); expect(await screen.findByText("Renova sozinho no cartão.")).toBeInTheDocument(); expect(links()).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Receber o código" })).toBeNull(); expect(envios.some((e) => e.f === "minha-assinatura")).toBe(false);
+    const abriu = rpc.mock.calls.filter((c) => c[0] === "perfil_abrir"); expect(abriu).toHaveLength(1);
+    expect(abriu[0][1]).toEqual({ _email: "ana+fc@exemplo.com", _chave: expect.stringMatching(/^[0-9a-f]{64}$/) }); expect(envios[0]).toEqual({ f: "perfil", acao: "ler", chave: abriu[0][1]._chave });
     esquecerAssinatura(); esquecerPerfil();
     expect(localStorage.length === 0 || !JSON.stringify({ ...localStorage }).includes("ana+fc")).toBe(true);
   });
@@ -97,13 +90,12 @@ describe("Meu perfil: foto e nome", () => {
     expect(await screen.findByText("Foto removida.")).toBeInTheDocument();
     expect(document.querySelector(".mperfil-foto img")).toBeNull();
   });
-  it("chave recusada pelo servidor volta a pedir o código; função fora do ar não derruba o plano", async () => {
-    comChave(); perfil = { ok: false, erro: "sessao" };
-    const r = tela();
-    expect(await screen.findByRole("button", { name: "Receber o código" })).toBeInTheDocument();
+  it("chave recusada: abre outra sozinha; função fora do ar não derruba o plano nem pede código", async () => {
+    comChave(); invoke.mockResolvedValueOnce({ data: { ok: false, erro: "sessao" }, error: null });
+    const r = tela(); expect(await screen.findByLabelText("Seu nome")).toBeInTheDocument(); expect(rpc.mock.calls.filter((c) => c[0] === "perfil_abrir")).toHaveLength(1);
     r.unmount(); comChave(); perfil = { ok: false, erro: "banco" };
     tela();
-    expect(await screen.findByText(/Não conseguimos abrir sua foto/)).toBeInTheDocument();
+    expect(await screen.findByText(/Não conseguimos abrir sua foto/)).toBeInTheDocument(); expect(screen.queryByRole("button", { name: "Receber o código" })).toBeNull();
     aba("Planos"); expect(await screen.findByText("Mensal")).toBeInTheDocument(); expect(links()).toHaveLength(3);
   });
   it("recorte nunca sai da foto", () => {
@@ -159,9 +151,9 @@ describe("Meu plano", () => {
     tela("/meu-perfil/planos");
     await screen.findByText("Você já está no plano mais longo."); expect(links()).toEqual([]);
   });
-  it("SQL ainda não aplicado: avisa, não pede código e manda para o WhatsApp", async () => {
-    moedas = null; detalhe = null; localStorage.clear(); tela("/meu-perfil");
-    expect(await screen.findByText(/Ainda não dá para mudar a foto/)).toBeInTheDocument();
+  it("servidor não abriu a sessão: avisa com tentar de novo, não pede código e o plano manda para o WhatsApp", async () => {
+    abre = false; moedas = null; detalhe = null; localStorage.clear(); tela("/meu-perfil");
+    expect(await screen.findByText(/Não conseguimos abrir sua foto/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Receber o código" })).toBeNull(); aba("Planos"); await soWhats();
   });
   it("abre em Perfil; /minha-assinatura e #plano abrem em Planos; Dispositivos só com o login por código ligado", async () => {
@@ -182,17 +174,6 @@ describe("Meu plano", () => {
     datas = { ...datas, bonus: null }; const s = tela("/meu-perfil/planos"); await screen.findByText("12 meses"); expect(screen.queryByText(/bônus/)).toBeNull(); s.unmount();
     // Datas de outro período (renovou no meio da leitura): só a validade.
     datas = { ...datas, fim: "2026-01-01", bonus: 27 }; tela("/meu-perfil/planos"); await screen.findByText("12 meses"); expect(screen.queryByText("Começou em")).toBeNull();
-  });
-  it("código errado avisa; falha no envio avisa", async () => {
-    localStorage.clear(); invoke.mockResolvedValueOnce({ data: null, error: { message: "x" } });
-    tela("/meu-perfil/planos");
-    fireEvent.click(await screen.findByRole("button", { name: "Receber o código" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Não conseguimos agora/);
-    fireEvent.click(screen.getByRole("button", { name: "Receber o código" }));
-    fireEvent.change(await screen.findByLabelText("Código de 6 números"), { target: { value: "111111" } });
-    invoke.mockResolvedValueOnce({ data: { ok: false, erro: "errado" }, error: null });
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
-    expect(await screen.findByText(/Código errado/)).toBeInTheDocument();
   });
   it("volta do checkout: confere sozinha até o pagamento entrar", async () => {
     tela("/meu-perfil/planos");

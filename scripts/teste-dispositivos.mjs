@@ -64,7 +64,7 @@ try {
     await cena("sem-email"); await pedir(); await espera(/Hoje não dá mais/); await foto("05-sem-email"); await digitar("123456"); await espera(/Você está dentro do app/);
     await cena("desconectado"); await espera(/foi desconectado da sua conta/); await foto("06-desconectado", ".pv-corpo", 13.9);
     await cena("bloqueado"); await espera(/foi bloqueado pelo dono/); await foto("07-bloqueado", ".pv-corpo", 13.9);
-    await cena("ja-conectado"); await page.getByRole("button", { name: "Receber o código" }).waitFor(); await foto("08-ja-conectado");
+    await cena("ja-conectado"); await page.getByRole("link", { name: "Perfil", exact: true }).click(); await page.getByLabel("Seu nome").waitFor(); await page.getByRole("link", { name: "Meus dispositivos" }).click(); await page.getByRole("button", { name: "Receber o código" }).waitFor(); await foto("08-ja-conectado");
     await cena("aviso-app"); await page.locator(".faixa-aviso").waitFor(); await foto("09-faixa-foi-voce", ".faixa-aviso"); await page.locator(".faixa-aviso").click(); await espera("Entrou em"); await foto("10-dispositivos");
     await page.getByRole("button", { name: "Não fui eu" }).click(); await espera(/perdeu o acesso/); await foto("11-bloqueou"); await page.getByRole("button", { name: /^Desbloquear/ }).click(); await espera(/vai pedir o código/);
     await page.getByRole("button", { name: /^Desconectar: Windows/ }).click(); await page.getByRole("button", { name: /Toque de novo para desconectar: Windows/ }).click(); await espera("Pronto. Dispositivo desconectado.");

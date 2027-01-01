@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Camera, Check, CheckCircle2, ImagePlus, Loader2, Trash2 } from "lucide-react";
@@ -14,7 +14,7 @@ import { comEmail } from "@/lib/planos";
 import { ehIdioma, WHATSAPP_PADRAO } from "../../supabase/functions/_shared/email/modelos";
 import { linkRenovar, mesesDoPlano } from "../../supabase/functions/_shared/email/renovar";
 import {
-  chaveDoAparelho, checkoutAberto, diaBrasilia, diasAte, lerAcesso, lerDatas, lerDetalhe, lerTroca, limparCheckout, marcarCheckout, mudou, oferta, pedirCodigo,
+  checkoutAberto, diaBrasilia, diasAte, garantirChave, lerAcesso, lerDatas, lerDetalhe, lerTroca, limparCheckout, marcarCheckout, mudou, oferta, pedirCodigo,
   type Acesso, type Datas, type Detalhe, type ErroCodigo, type Troca,
 } from "@/lib/minha-assinatura";
 import { FalhaPerfil, lerPerfil, nomeDoEmail, salvarFoto, salvarNome, tirarFoto, type ErroPerfil, type Perfil } from "@/lib/perfil";
@@ -30,8 +30,8 @@ type Aba = "perfil" | "planos" | "dispositivos";
 
 /**
  * Meu perfil em abas: Perfil (foto, nome, e-mail), Planos (validade, renovação e mudança no checkout do KawaiPay) e Meus dispositivos.
- * /minha-assinatura e /meu-perfil#plano continuam abrindo em Planos. Foto, nome, preços e dispositivos só com a chave do aparelho
- * (código do e-mail). Meus dispositivos só aparece com o login por código ligado no servidor.
+ * /minha-assinatura e /meu-perfil#plano continuam abrindo em Planos. Quem está conectado edita direto, sem código
+ * (dono, 01/01/2027): o código é só na entrada. Meus dispositivos só aparece com o login por código ligado no servidor.
  */
 const MeuPerfilPage = () => {
   const { t, i18n } = useTranslation();
@@ -50,7 +50,7 @@ const MeuPerfilPage = () => {
   const [novo, setNovo] = useState(false);
   const [perfil, setPerfil] = useState<Perfil | null>(null);
   const [semPerfil, setSemPerfil] = useState(false);
-  const [comChave, setComChave] = useState(() => !!email && !!chaveDoAparelho(email));
+  const [confirmou, setConfirmou] = useState<boolean | null>(null);
   const vivo = useRef(true);
   const timer = useRef<number>();
   const rodada = useRef(0);
@@ -58,6 +58,7 @@ const MeuPerfilPage = () => {
   const carregar = useCallback(async (minha: number): Promise<boolean> => {
     if (!email) return true;
     try {
+      await garantirChave(email).catch(() => false);
       const [a, d, tr, dt] = await Promise.all([lerAcesso(email), lerDetalhe(email).catch(() => undefined), lerTroca(), lerDatas(email)]);
       // Resposta atrasada de uma rodada antiga não cobre a mais nova.
       if (!vivo.current || minha !== rodada.current) return true;
@@ -104,18 +105,24 @@ const MeuPerfilPage = () => {
   }, [acompanhar]);
 
   const abrirPerfil = useCallback(async () => {
-    if (!email || !chaveDoAparelho(email)) { setComChave(false); return; }
-    setComChave(true); setSemPerfil(false);
-    try { const p = await lerPerfil(email); if (vivo.current) setPerfil(p); }
-    catch (e) {
-      if (!vivo.current) return;
-      if (e instanceof FalhaPerfil && e.motivo === "sessao") setComChave(false); else setSemPerfil(true);
+    if (!email) return;
+    setSemPerfil(false);
+    // Chave vencida ou derrubada: abre outra e tenta mais uma vez, sem a pessoa perceber.
+    for (let vez = 0; vez < 2; vez++) {
+      try {
+        if (!(await garantirChave(email))) break;
+        const p = await lerPerfil(email);
+        if (vivo.current) setPerfil(p);
+        return;
+      } catch (e) { if (!(e instanceof FalhaPerfil && e.motivo === "sessao")) break; }
     }
+    if (vivo.current) setSemPerfil(true);
   }, [email]);
   useEffect(() => { void abrirPerfil(); }, [abrirPerfil]);
 
   if (!email) return null;
-  const confirmar = (texto: string) => !comChave && troca?.pronto && <Confirmar email={email} idioma={idioma} texto={texto} aoConfirmar={() => { void abrirPerfil(); void acompanhar(); reconferir?.(); }} />;
+  // Ver e desconectar os dispositivos dos outros é a única coisa que pede código, e só a quem entrou antes de ele existir.
+  const veDispositivos = confirmou ?? dispositivos?.confirmado ?? true;
 
   return (
     <PageShell title={t("perfil.titulo")}>
@@ -128,12 +135,12 @@ const MeuPerfilPage = () => {
       <div className="massin" key={aba}>
         {aba === "perfil" && (
           <>
-            {comChave && perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={(m) => setPerfil((p) => (p ? { ...p, ...m } : p))} aoPerderSessao={() => setComChave(false)} />}
-            {!(comChave && perfil) && (
+            {perfil && <FotoENome key={email} email={email} perfil={perfil} aoMudar={(m) => setPerfil((p) => (p ? { ...p, ...m } : p))} aoPerderSessao={() => { setPerfil(null); void abrirPerfil(); }} />}
+            {!perfil && (
               <section className="mperfil-topo" aria-label={t("perfil.foto")}>
                 <FotoPerfil foto={null} nome={nomeDoEmail(email)} className="mperfil-foto" />
-                {comChave && !semPerfil && <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("perfil.carregando")}</p>}
-                {comChave && semPerfil && (
+                {!semPerfil && <p className="massin-aviso" role="status"><Loader2 className="animate-spin" aria-hidden="true" />{t("perfil.carregando")}</p>}
+                {semPerfil && (
                   <div className="massin-cartao"><p>{t("perfil.semServidor")}</p><button type="button" className="ed-btn ed-btn-ghost massin-cheio" onClick={() => void abrirPerfil()}>{t("assinatura.tentar")}</button></div>
                 )}
               </section>
@@ -143,8 +150,6 @@ const MeuPerfilPage = () => {
               <p className="mperfil-email">{email}</p>
               <p className="massin-dica">{t("perfil.emailAjuda")}</p>
             </section>
-            {confirmar(t("perfil.confirmar"))}
-            {troca && !troca.pronto && <p className="massin-aviso">{t("assinatura.semBanco")}</p>}
           </>
         )}
         {aba === "planos" && (
@@ -153,13 +158,13 @@ const MeuPerfilPage = () => {
               {novo && <p className="massin-aviso is-ok"><CheckCircle2 aria-hidden="true" />{t("assinatura.pronto")}</p>}
               {espera && !novo && <p className="massin-aviso"><Loader2 className="animate-spin" aria-hidden="true" />{t("assinatura.esperando")}</p>}
             </div>
-            <MeuPlano email={email} idioma={idioma} acesso={acesso} detalhe={detalhe} datas={datas} troca={troca} falhou={falhou} comChave={comChave}
-              confirmar={confirmar(t("perfil.confirmar"))} aoTentar={() => void acompanhar()} aoComprar={() => { setNovo(false); if (acesso) marcarCheckout(email, acesso); }} />
+            <MeuPlano email={email} idioma={idioma} acesso={acesso} detalhe={detalhe} datas={datas} troca={troca} falhou={falhou}
+              aoTentar={() => void acompanhar()} aoComprar={() => { setNovo(false); if (acesso) marcarCheckout(email, acesso); }} />
           </>
         )}
-        {aba === "dispositivos" && (comChave
-          ? <MeusDispositivos email={email} aoPerderSessao={() => { setComChave(false); reconferir(); }} aoMudar={reconferir} aoSair={signOut} />
-          : confirmar(t("dispositivos.confirmar")) || (troca && <Whats texto={t("assinatura.ajuda")} />))}
+        {aba === "dispositivos" && (veDispositivos
+          ? <MeusDispositivos email={email} aoPerderSessao={() => { setConfirmou(false); reconferir(); }} aoMudar={reconferir} aoSair={signOut} />
+          : <Confirmar email={email} idioma={idioma} texto={t("dispositivos.confirmar")} aoConfirmar={() => { setConfirmou(true); reconferir(); }} />)}
       </div>
     </PageShell>
   );
@@ -169,9 +174,9 @@ const MeuPerfilPage = () => {
 const INCLUIDO = ["oficina", "esbocos", "pulpito", "raioX", "nomes", "garimpo", "devocional", "mural", "voz"];
 
 /** Aba Planos: o plano de hoje, com datas; o que inclui; renovar ou mudar. */
-function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, comChave, confirmar, aoTentar, aoComprar }: {
-  email: string; idioma: string; acesso: Acesso | null; detalhe: Detalhe | null; datas: Datas | null; troca: Troca | null; falhou: boolean; comChave: boolean;
-  confirmar: ReactNode; aoTentar: () => void; aoComprar: () => void;
+function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, aoTentar, aoComprar }: {
+  email: string; idioma: string; acesso: Acesso | null; detalhe: Detalhe | null; datas: Datas | null; troca: Troca | null; falhou: boolean;
+  aoTentar: () => void; aoComprar: () => void;
 }) {
   const { t } = useTranslation();
   const dinheiro = (v: number, moeda: string) => new Intl.NumberFormat(idioma, { style: "currency", currency: moeda }).format(v);
@@ -214,7 +219,6 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, comCha
             href={comEmail(linkRenovar(detalhe?.sku, acesso.plano, ehIdioma(idioma) ? idioma : "en"), email)}>{t("assinatura.renovar")}</a>}
         </div>
       </section>
-      {confirmar}
       {of?.tipo === "planos" && (
         <section aria-labelledby="massin-mudar">
           <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
@@ -242,7 +246,6 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, comCha
           <Whats forte texto={t("assinatura.queroMudar")} mensagem={t("assinatura.mensagem", { email, plano: nomeDoPlano, interpolation: { escapeValue: false } })} />
         </section>
       )}
-      {of?.tipo === "confirmar" && !comChave && <p className="massin-dica">{t("perfil.planosDepois")}</p>}
       <section aria-labelledby="massin-inclui">
         <h2 id="massin-inclui">{t("assinatura.inclui")}</h2>
         <ul className="plano-inclui">
@@ -262,7 +265,7 @@ const Whats = ({ texto, mensagem, forte }: { texto: string; mensagem?: string; f
     href={mensagem ? `${WHATSAPP_PADRAO}?text=${encodeURIComponent(mensagem)}` : WHATSAPP_PADRAO}>{texto}</a>
 );
 
-/** Prova de que é a própria pessoa: código de 6 números no e-mail da conta. Uma vez por aparelho. */
+/** Só em Meus dispositivos, para quem já estava conectado antes do login por código: código de 6 números no e-mail da conta. */
 function Confirmar({ email, idioma, texto, aoConfirmar }: { email: string; idioma: string; texto: string; aoConfirmar: () => void }) {
   const { t } = useTranslation();
   const [mandado, setMandado] = useState(false);

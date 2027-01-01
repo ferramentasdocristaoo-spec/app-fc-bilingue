@@ -57,6 +57,7 @@ beforeAll(async () => {
   await db.exec("CREATE SCHEMA IF NOT EXISTS storage; CREATE TABLE IF NOT EXISTS storage.buckets (id text PRIMARY KEY, name text, public boolean, file_size_limit bigint, allowed_mime_types text[])");
   for (const m of ["20261121010000_admin_sessao_e_push.sql", "20261227010000_receita.sql", "20261228010000_receita_consumo.sql", "20261229010000_receita_senha_dono.sql", "20261230010000_financeiro.sql", "20261231010000_minha_assinatura.sql", "20270101010000_perfil.sql"]) await db.exec(ler(m));
   await db.exec(NOVA);
+  for (let i = 0; i < 2; i++) await db.exec(ler("20270105010000_perfil_sem_codigo.sql")); // idempotente
 }, 60_000);
 beforeEach(async () => {
   cartas = []; pushes = []; pushOk = 1;
@@ -73,6 +74,24 @@ describe("chave de ligar e desligar", () => {
     expect((await ped({ acao: "entrar", email: ANA, codigo: "123456", chave: chave(1), aparelho: IPHONE })).erro).toBe("desligado");
     await ped({ acao: "pedir", email: ANA }); const r = await ped({ acao: "confirmar", email: ANA, codigo: codigo() }); // Meu perfil como está hoje
     expect(r.chave).toMatch(/^[0-9a-f]{64}$/); expect(await app("minha_assinatura", { _chave: r.chave })).toMatchObject({ email: ANA });
+  });
+  it("Meu perfil sem código: desligado abre pela conta; ligado só dispositivo conectado; nome da compra só confirmado", async () => {
+    const abrirPerfil = (n: number | string, email = ANA) => app<boolean>("perfil_abrir", { _email: email, _chave: chave(n) });
+    const lerP = async (n: number | string) => (await servico("fc_perfil_ler", { _chave: chave(n) })).data as Obj | null;
+    await q("INSERT INTO public.receita_cobrancas (chave, email, nome, pedido, tipo, status, valor, moeda, paga_em) VALUES ('k-nome', $1, 'Ana Compra', 'p-nome', 'primeira', 'paga', 10, 'BRL', now())", [ANA]);
+    expect(await abrirPerfil("s")).toBe(true); expect(await abrirPerfil("s")).toBe(true); expect(await abrirPerfil("s", BETO)).toBe(false); // a chave é de uma conta só
+    expect(await abrirPerfil("x", "ninguem@fc.test")).toBe(false); expect(await app("perfil_abrir", { _email: ANA, _chave: "curta" })).toBe(false);
+    expect(await lerP("s")).toMatchObject({ email: ANA, nome: null, nome_compra: null }); expect(await app("minha_assinatura", { _chave: chave("s") })).toMatchObject({ email: ANA });
+    expect((await servico("fc_perfil_nome", { _chave: chave("s"), _nome: "Ana" })).data).toBe(true); expect(await lerP("s")).toMatchObject({ nome: "Ana" }); expect(await lerP("outra")).toBeNull();
+    for (const t of ["SELECT * FROM public.perfil_sessoes", "SELECT public.fc_conta_da_chave('x')", "SELECT public.fc_perfil_ler('x')"]) await expect(db.transaction(async (tx) => { await tx.exec("SET LOCAL ROLE anon"); await tx.query(t); })).rejects.toThrow(/permission denied/);
+    // Ligado: a sessão sozinha não vale; não abre outra; quem já estava conectado edita, mas não vê os dispositivos sem o código.
+    await ligar(30); expect(await lerP("s")).toBeNull(); expect(await app("minha_assinatura", { _chave: chave("s") })).toBeNull(); expect(await abrirPerfil("t")).toBe(false);
+    expect(await abrir("s")).toMatchObject({ status: "ok", confirmado: false }); expect(await lerP("s")).toMatchObject({ nome: "Ana" }); expect(await meus("s")).toBeNull();
+    expect((await entrar(9)).ok).toBe(true); expect(await lerP(9)).toMatchObject({ nome_compra: "Ana Compra" });
+    await q("UPDATE public.aparelhos SET bloqueado_em = now() WHERE NOT confirmado"); expect(await lerP("s")).toBeNull();
+    // Trocou o e-mail da conta: a sessão antiga não abre mais.
+    await q("SELECT public.fc_login_desligar()"); expect(await lerP("s")).not.toBeNull(); await q("UPDATE public.approved_emails SET email = 'ana2@fc.test' WHERE email = $1", [ANA]); expect(await lerP("s")).toBeNull();
+    await q("DELETE FROM public.receita_cobrancas WHERE pedido = 'p-nome'");
   });
   it("limite do dono: 2 de mão + 1 computador, 30 dias sem uso; não liga nem desconecta", async () => {
     await ligar(); for (const n of [1, 2, 3]) expect((await entrar(n)).ok).toBe(true);
@@ -194,9 +213,9 @@ describe("transição: quem já estava conectado", () => {
     for (const p of [[], ["sessaodobeto1"], ["sessaodepois1"]]) expect((await abrir(1, ANA, p)).status).toBe("codigo");
     expect((await abrir(1, ANA, ["sessaoantiga01"])).status).toBe("ok"); expect((await abrir(2, ANA, ["sessaoantiga01"])).status).toBe("codigo");
   });
-  it("não confirmado usa o app, mas não vê perfil, plano nem dispositivos e não desconecta ninguém", async () => {
+  it("não confirmado usa o app e o perfil, mas não vê dispositivos nem desconecta ninguém", async () => {
     await ligar(30); await abrir(1); await entrar(2);
-    expect(await app("minha_assinatura", { _chave: chave(1) })).toBeNull(); expect(await meus(1)).toBeNull();
+    expect(await app("minha_assinatura", { _chave: chave(1) })).toMatchObject({ email: ANA }); expect(await meus(1)).toBeNull();
     expect(await app("aparelho_desconectar", { _chave: chave(1), _id: null })).toBeNull(); expect(await ativos()).toBe(2);
     expect(await app("fc_porta", { _chave: chave(1), _email: null })).toMatchObject({ ok: true, email: ANA });
     // Confirmar depois é o mesmo dispositivo: não ocupa outra vaga nem pergunta "Foi você?".

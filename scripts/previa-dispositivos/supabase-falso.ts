@@ -55,7 +55,7 @@ const rpcs: Record<string, (a: Record<string, unknown>) => unknown> = {
   aparelho_desconectar: (a) => tirar(a._id as string | null), aparelho_desbloquear: () => { bloqueados = []; return true; }, aparelho_sair: () => true,
   aparelho_responder: (a) => { responder(a._resposta as string); return true; },
   aparelho_aviso: (a) => { if (a._resposta) responder(a._resposta as string); return respondido ? { status: "respondido", resposta: respondido } : { status: "aberto", em: antes(3 * MIN), email: "a***@exemplo.com", aparelho: lista.find((x) => x.id === "novo") }; },
-  meu_plano: () => datas, aviso_vencimento: () => ({ ligado: !!vencimento, confirmado: true, aviso: vencimento, etapas: [7, 3, 1] }),
+  perfil_abrir: () => true, meu_plano: () => datas, aviso_vencimento: () => ({ ligado: !!vencimento, confirmado: true, aviso: vencimento, etapas: [7, 3, 1] }),
   admin_aparelhos: () => ({ exigir: true, transicao_ate: new Date(Date.now() + 20 * DIA).toISOString(), max: { celular: 2, computador: 1 }, aparelhos: lista, bloqueados, registro }),
   admin_aparelho_tirar: (a) => { registro.unshift({ em: new Date().toISOString(), acao: "desconectou", aparelho: null, quem: "suporte@exemplo.com", motivo: null }); if (!a._id) { const n = lista.length; lista = []; return n; } return tirar(a._id as string); },
   admin_liberar_entrada: (a) => { registro.unshift({ em: new Date().toISOString(), acao: "liberou", aparelho: null, quem: "suporte@exemplo.com", motivo: a._motivo }); return { codigo: "123456", minutos: 60 }; },

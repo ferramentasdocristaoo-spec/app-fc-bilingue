@@ -108,7 +108,7 @@ describe("conferência ao abrir", () => {
     const r = tela(); await waitFor(() => expect(chamou("aparelho_abrir")).toHaveLength(1)); expect(screen.getByText(/dentro/)).toBeInTheDocument(); r.unmount();
     bd.aparelho_abrir = () => ok({ exigir: true, status: "ok", confirmado: false, avisos: [] }); tela(); await screen.findByText(/com dispositivos/);
     const [a, b] = chamou("aparelho_abrir"); expect(a._provas).toEqual(["sessaoantiga01"]); expect(a._chave).toMatch(HEX); expect(b._chave).toBe(a._chave);
-    expect(chaveDoDispositivo(ANA)).toBe(a._chave); expect(localStorage.getItem("fc-assinatura-chave")).toBeNull(); // não confirmado não abre o perfil
+    expect(chaveDoDispositivo(ANA)).toBe(a._chave); expect(JSON.parse(localStorage.getItem("fc-assinatura-chave")!).chave).toBe(a._chave); // conectado já edita o perfil
   });
   it.each([["codigo", /foi desconectado da sua conta/], ["bloqueado", /foi bloqueado pelo dono da conta/]])("%s: sai, explica e traz o e-mail; sem internet continua dentro", async (status, texto) => {
     dentro(); bd.aparelho_abrir = () => rede; tela(); await waitFor(() => expect(chamou("aparelho_abrir")).toHaveLength(1)); await act(async () => {}); expect(screen.getByText(/dentro/)).toBeInTheDocument();

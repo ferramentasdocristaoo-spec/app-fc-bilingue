@@ -34,7 +34,7 @@ interface AuthContextType {
   /** O servidor tirou este dispositivo da conta: a tela de entrada explica e já traz o e-mail. */
   saida: Saida | null;
   /** Login com código ligado no servidor: mostra Meus dispositivos. */
-  dispositivos: { avisos: Aviso[] } | null;
+  dispositivos: { avisos: Aviso[]; confirmado: boolean } | null;
   reconferir: () => void;
   signOut: () => void;
 }
@@ -153,7 +153,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState<AccessDenied | null>(null);
   const [saida, setSaida] = useState<Saida | null>(null);
-  const [dispositivos, setDispositivos] = useState<{ avisos: Aviso[] } | null>(null);
+  const [dispositivos, setDispositivos] = useState<{ avisos: Aviso[]; confirmado: boolean } | null>(null);
   const reconferir = useCallback(() => window.dispatchEvent(new Event(CONFERIR)), []);
 
   useEffect(() => {
@@ -215,7 +215,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const ap = await abrirDispositivo(atual, i18n.resolvedLanguage || i18n.language || "pt-PT");
         if (!active || localStorage.getItem(AUTH_KEY) !== atual) return;
         if (ap.exigir === false) { setDispositivos(null); return; }
-        if (ap.status === "ok") { setDispositivos({ avisos: ap.avisos }); return; }
+        if (ap.status === "ok") { setDispositivos({ avisos: ap.avisos, confirmado: ap.confirmado }); return; }
         esquecerConta(); setDispositivos(null); setEmail(null); setSaida({ motivo: ap.status, email: atual });
       };
       const tentar = () => void conferir().catch(() => { /* sem rede: fica como está */ });
@@ -302,7 +302,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     // Desligado no servidor enquanto a pessoa digitava: entra como sempre, só com o e-mail.
     const info = await checkAccess(quem);
     if (info.status !== "ok") return { erro: info.status === "unavailable" ? "unavailable" : "sem_acesso" };
-    if (r.ok) setDispositivos({ avisos: [] });
+    if (r.ok) setDispositivos({ avisos: [], confirmado: true });
     concluir(quem, info.plano);
     return {};
   };

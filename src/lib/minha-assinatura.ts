@@ -45,6 +45,27 @@ export const largarChave = () => { gravar(CHAVE_KEY, null); window.dispatchEvent
 export const CONFERIR = "fc-conferir-dispositivo";
 export const guardarChave = (email: string, chave: string) => gravar(CHAVE_KEY, { email, chave });
 
+let abrindo: { email: string; feito: Promise<boolean> } | null = null;
+/**
+ * Dentro do app não se pede código (dono, 01/01/2027): quem está conectado edita o perfil e vê o plano direto. Com o login por
+ * código ligado, a chave é a do dispositivo (abrirDispositivo a guarda); desligado, o servidor abre uma sessão do perfil.
+ * false = o servidor não aceitou. Lança em falha de rede.
+ */
+export function garantirChave(email: string): Promise<boolean> {
+  if (chaveDoAparelho(email)) return Promise.resolve(true);
+  if (abrindo?.email === email) return abrindo.feito;
+  const chave = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const feito = (async () => {
+    const { data, error } = await rpc("perfil_abrir", { _email: email, _chave: chave });
+    if (chaveDoAparelho(email)) return true; // a do dispositivo chegou antes
+    if (error) throw new Error("rede");
+    if (data === true) guardarChave(email, chave);
+    return data === true;
+  })().finally(() => { abrindo = null; });
+  abrindo = { email, feito };
+  return feito;
+}
+
 /** null = este aparelho ainda não confirmou (ou a chave venceu). Lança em falha de rede. */
 export async function lerDetalhe(email: string): Promise<Detalhe | null> {
   const chave = chaveDoAparelho(email);
