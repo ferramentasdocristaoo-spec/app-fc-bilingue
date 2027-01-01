@@ -58,7 +58,7 @@ try {
 
     await pedir(); await foto("01-codigo"); await digitar("000000"); await espera(/Código errado/); await foto("02-codigo-errado");
     await digitar("123456"); await espera(/Você está dentro do app/);
-    await cena("quarto"); await pedir(); await digitar("123456"); await espera("Você já está em 3 celulares ou tablets"); await foto("03-quarto");
+    await cena("quarto"); await pedir(); await digitar("123456"); await espera("Você já está em 2 celulares ou tablets"); await foto("03-quarto");
     await page.getByRole("button", { name: /Desconectar e entrar aqui: Android/ }).click(); await page.getByRole("button", { name: /Toque de novo para confirmar/ }).click(); await espera(/Você está dentro do app/);
     await cena("computador"); await pedir(); await page.getByLabel(/Este computador não é meu/).check(); await foto("04-computador"); await digitar("123456"); await espera(/Você está dentro do app/);
     await cena("sem-email"); await pedir(); await espera(/Hoje não dá mais/); await foto("05-sem-email"); await digitar("123456"); await espera(/Você está dentro do app/);
@@ -67,7 +67,7 @@ try {
     await cena("ja-conectado"); await page.getByRole("button", { name: "Receber o código" }).waitFor(); await foto("08-ja-conectado");
     await cena("aviso-app"); await page.locator(".faixa-aviso").waitFor(); await foto("09-faixa-foi-voce", ".faixa-aviso"); await page.locator(".faixa-aviso").click(); await espera("Entrou em"); await foto("10-dispositivos");
     await page.getByRole("button", { name: "Não fui eu" }).click(); await espera(/perdeu o acesso/); await foto("11-bloqueou"); await page.getByRole("button", { name: /^Desbloquear/ }).click(); await espera(/vai pedir o código/);
-    await page.getByRole("button", { name: /^Desconectar: iPad/ }).click(); await page.getByRole("button", { name: /Toque de novo para desconectar: iPad/ }).click(); await espera("Pronto. Dispositivo desconectado.");
+    await page.getByRole("button", { name: /^Desconectar: Windows/ }).click(); await page.getByRole("button", { name: /Toque de novo para desconectar: Windows/ }).click(); await espera("Pronto. Dispositivo desconectado.");
     await cena("aviso-link"); await page.getByRole("heading", { level: 1, name: "Foi você que entrou?" }).waitFor(); await foto("12-link"); await page.getByRole("button", { name: "Sim, fui eu" }).click(); await espera(/continua conectado/); await foto("13-link-sim");
     await cena("perfil"); await page.getByLabel("Seu nome").waitFor(); await foto("14-perfil");
     // Abas: endereço próprio e o voltar funcionando.

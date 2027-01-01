@@ -1,4 +1,4 @@
-// Prévia navegável: login com código, 4º dispositivo, Meus dispositivos, "Foi você?", Planos, vencimento e ficha do Admin.
+// Prévia navegável: login com código, limite cheio, Meus dispositivos, "Foi você?", Planos, vencimento e ficha do Admin.
 // Telas e login de verdade, servidor simulado. O checkout não abre.
 import "../../src/i18n";
 import i18n from "i18next";
@@ -23,7 +23,7 @@ import "../../src/index.css";
 import "../../src/styles/editorial.css";
 
 const CENAS: [string, [Cena, string, string?][]][] = [
-  ["Entrar", [["entrar", "Entrar com código", "Ponha qualquer e-mail. O código de exemplo é 123456."], ["quarto", "4º celular: escolher quem sai", "Código de exemplo: 123456."], ["computador", "Entrar num computador", "Código de exemplo: 123456. Veja “Este computador não é meu”."], ["sem-email", "Acabou a cota de e-mails do dia", "O suporte passa um código: 123456."]]],
+  ["Entrar", [["entrar", "Entrar com código", "Ponha qualquer e-mail. O código de exemplo é 123456."], ["quarto", "3º celular: escolher quem sai", "Código de exemplo: 123456."], ["computador", "Entrar num computador", "Código de exemplo: 123456. Veja “Este computador não é meu”."], ["sem-email", "Acabou a cota de e-mails do dia", "O suporte passa um código: 123456."]]],
   ["Dispositivos", [["ja-conectado", "Quem já estava conectado (sem código)", "Abriu direto. Só pede o código em Meu perfil. Exemplo: 123456."], ["dispositivos", "Meus dispositivos"], ["aviso-app", "Aviso “Foi você?” no app"], ["aviso-link", "“Foi você?” pelo e-mail ou notificação"], ["desconectado", "Dispositivo desconectado"], ["bloqueado", "Dispositivo bloqueado"]]],
   ["Meu perfil", [["perfil", "Aba Perfil"], ["plano-bonus", "Planos: 1 ano + bônus"], ["plano-mensal", "Planos: mensal"], ["plano-cancelado", "Planos: cancelado"], ["faixa-renova", "Vencimento: renova sozinho"], ["faixa-termina", "Vencimento: termina"], ["faixa-neutra", "Vencimento: não sabemos"]]],
   ["Dono", [["admin", "Ficha do Admin (aba Dispositivos)"]]],

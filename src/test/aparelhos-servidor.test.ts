@@ -74,6 +74,14 @@ describe("chave de ligar e desligar", () => {
     await ped({ acao: "pedir", email: ANA }); const r = await ped({ acao: "confirmar", email: ANA, codigo: codigo() }); // Meu perfil como está hoje
     expect(r.chave).toMatch(/^[0-9a-f]{64}$/); expect(await app("minha_assinatura", { _chave: r.chave })).toMatchObject({ email: ANA });
   });
+  it("limite do dono: 2 de mão + 1 computador, 30 dias sem uso; não liga nem desconecta", async () => {
+    await ligar(); for (const n of [1, 2, 3]) expect((await entrar(n)).ok).toBe(true);
+    await db.exec(ler("20270104010000_limite_tres.sql")); expect(await ativos()).toBe(3);
+    expect(await q("SELECT exigir, max_celulares, max_computadores, celular_dias, computador_dias FROM public.login_config")).toEqual([{ exigir: true, max_celulares: 2, max_computadores: 1, celular_dias: 30, computador_dias: 30 }]);
+    expect((await entrar("pc", PC)).ok).toBe(true); expect(await entrar("pc2", PC)).toMatchObject({ erro: "cheio", grupo: "computador", max: 1 });
+    expect(await entrar(4)).toMatchObject({ erro: "cheio", grupo: "celular", max: 2 });
+    await db.exec("ALTER TABLE public.login_config ALTER COLUMN max_celulares SET DEFAULT 3, ALTER COLUMN max_computadores SET DEFAULT 2, ALTER COLUMN celular_dias SET DEFAULT 180");
+  });
   it("rodar o SQL de novo não religa nem muda limite; desligar volta na hora", async () => {
     await ligar(); await q("UPDATE public.login_config SET max_celulares = 5"); await db.exec(NOVA);
     expect(await q("SELECT exigir, max_celulares FROM public.login_config")).toEqual([{ exigir: true, max_celulares: 5 }]);

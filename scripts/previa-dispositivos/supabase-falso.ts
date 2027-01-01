@@ -24,9 +24,10 @@ export function usarCena(c: Cena) {
   Object.defineProperty(navigator, "maxTouchPoints", { value: pc ? 0 : 5, configurable: true });
   const novo = d("novo", "android", "chrome", 3 * MIN, { desde: antes(3 * MIN) });
   lista = [d("eu", "iphone", "safari", 0, { instalado: true }), d("tab", "ipad", "safari", 2 * DIA), d("pc", "windows", "chrome", 5 * 60 * MIN)];
-  if (["quarto"].includes(c)) lista = [d("velho", "iphone", "safari", 9 * DIA), d("and", "android", "chrome", 3 * DIA), d("tab", "ipad", "safari", 20 * DIA), d("pc", "windows", "chrome", 5 * 60 * MIN)];
+  if (["entrar", "sem-email"].includes(c)) lista = lista.filter((x) => x.id !== "eu");
+  if (["quarto"].includes(c)) lista = [d("and", "android", "chrome", 3 * DIA), d("tab", "ipad", "safari", 20 * DIA), d("pc", "windows", "chrome", 5 * 60 * MIN)];
   if (c === "computador") lista = [d("eu", "iphone", "safari", DIA, { instalado: true })];
-  if (["dispositivos", "aviso-app", "aviso-link", "admin"].includes(c)) lista.push(novo);
+  if (["dispositivos", "aviso-app", "aviso-link", "admin"].includes(c)) lista = [...lista.filter((x) => x.id !== "tab"), novo];
   bloqueados = []; respondido = null;
   avisos = ["dispositivos", "aviso-app"].includes(c) ? [{ id: "v", em: antes(3 * MIN), aparelho: novo }] : [];
   registro = [{ em: antes(3 * MIN), acao: "entrou", aparelho: "android/chrome", quem: "codigo", motivo: null }, { em: antes(9 * DIA), acao: "liberou", aparelho: null, quem: "suporte@exemplo.com", motivo: "O código não chegou no e-mail" }, { em: antes(40 * DIA), acao: "ja_conectado", aparelho: "iphone/safari/app", quem: "cliente", motivo: null }];
@@ -50,12 +51,12 @@ const rpcs: Record<string, (a: Record<string, unknown>) => unknown> = {
   app_access_info: () => ({ status: "ok", plan: acesso!.plano, expires_at: `${acesso!.fim}T23:59:59-03:00`, idiomas_liberados: false, idiomas_extras: [] }),
   login_exige_codigo: () => true,
   aparelho_abrir: () => dentro ? { exigir: true, status: "ok", confirmado, avisos } : { exigir: true, status: statusFora },
-  meus_aparelhos: () => ({ aparelhos: minhas(), bloqueados, avisos, max: { celular: 3, computador: 2 }, dias_computador: 30 }),
+  meus_aparelhos: () => ({ aparelhos: minhas(), bloqueados, avisos, max: { celular: 2, computador: 1 }, dias_computador: 30 }),
   aparelho_desconectar: (a) => tirar(a._id as string | null), aparelho_desbloquear: () => { bloqueados = []; return true; }, aparelho_sair: () => true,
   aparelho_responder: (a) => { responder(a._resposta as string); return true; },
   aparelho_aviso: (a) => { if (a._resposta) responder(a._resposta as string); return respondido ? { status: "respondido", resposta: respondido } : { status: "aberto", em: antes(3 * MIN), email: "a***@exemplo.com", aparelho: lista.find((x) => x.id === "novo") }; },
   meu_plano: () => datas, aviso_vencimento: () => ({ ligado: !!vencimento, confirmado: true, aviso: vencimento, etapas: [7, 3, 1] }),
-  admin_aparelhos: () => ({ exigir: true, transicao_ate: new Date(Date.now() + 20 * DIA).toISOString(), max: { celular: 3, computador: 2 }, aparelhos: lista, bloqueados, registro }),
+  admin_aparelhos: () => ({ exigir: true, transicao_ate: new Date(Date.now() + 20 * DIA).toISOString(), max: { celular: 2, computador: 1 }, aparelhos: lista, bloqueados, registro }),
   admin_aparelho_tirar: (a) => { registro.unshift({ em: new Date().toISOString(), acao: "desconectou", aparelho: null, quem: "suporte@exemplo.com", motivo: null }); if (!a._id) { const n = lista.length; lista = []; return n; } return tirar(a._id as string); },
   admin_liberar_entrada: (a) => { registro.unshift({ em: new Date().toISOString(), acao: "liberou", aparelho: null, quem: "suporte@exemplo.com", motivo: a._motivo }); return { codigo: "123456", minutos: 60 }; },
 };
@@ -75,7 +76,7 @@ export const supabase = {
     if (b.acao === "pedir") return r(semEmail ? { ok: false, erro: "limite", detalhe: "limite" } : { ok: true });
     if (b.codigo !== "123456") return r({ ok: false, erro: "errado" });
     for (const id of (b.tirar as string[]) ?? []) tirar(id);
-    const ap = b.aparelho as { tipo: string; sistema: string; navegador: string; temporario: boolean }, grupo = ap.tipo === "computador" ? "computador" : "celular", doGrupo = lista.filter((x) => x.grupo === grupo), max = grupo === "computador" ? 2 : 3;
+    const ap = b.aparelho as { tipo: string; sistema: string; navegador: string; temporario: boolean }, grupo = ap.tipo === "computador" ? "computador" : "celular", doGrupo = lista.filter((x) => x.grupo === grupo), max = grupo === "computador" ? 1 : 2;
     if (doGrupo.length >= max) return r({ ok: false, erro: "cheio", grupo, max, faltam: doGrupo.length - max + 1, aparelhos: doGrupo });
     lista = [d("eu", ap.sistema, ap.navegador, 0, { temporario: ap.temporario }), ...lista.filter((x) => x.id !== "eu")]; dentro = true; confirmado = true;
     return r({ ok: true });

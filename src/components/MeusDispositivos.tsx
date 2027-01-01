@@ -50,7 +50,7 @@ export function MeusDispositivos({ email, aoPerderSessao, aoMudar, aoSair }: { e
       {resposta && <RespostaFoiVoce resposta={resposta} />}
       <div role="status" className={feito ? "massin-aviso is-ok" : "sr-only"}>{feito}</div>
       {falhou && <p className="massin-erro" role="alert">{t("dispositivos.erro")}</p>}
-      <p>{t("dispositivos.resumo", { celular: dados.max.celular, computador: dados.max.computador })}</p>
+      <p>{t("dispositivos.resumo", { celular: dados.max.celular, computador: dados.max.computador, count: dados.max.computador })}</p>
       {passou && <p className="massin-soma">{t("dispositivos.excedente")}</p>}
       {grupos.filter(({ lista }) => lista.length > 0).map(({ g, lista }) => (
         <section key={g} aria-labelledby={`disp-${g}`}>
@@ -63,9 +63,9 @@ export function MeusDispositivos({ email, aoPerderSessao, aoMudar, aoSair }: { e
               </LinhaDispositivo>
             ))}
           </ul>
-          {g === "computador" && <p className="massin-dica">{t("dispositivos.regraComputador", { dias: dados.dias_computador })}</p>}
         </section>
       ))}
+      <p className="massin-dica">{t("dispositivos.regraUso", { dias: dados.dias_computador })}</p>
       {dados.aparelhos.length > 1 && <BotaoCerteza texto={t("dispositivos.outros")} certeza={t("dispositivos.outrosCerteza")} ocupado={ocupado} onSim={() => void fazer(() => desconectar(email, null), t("dispositivos.saiu"))} />}
       {iphone && <p className="massin-dica">{t("dispositivos.iphone")}</p>}
       {dados.bloqueados.length > 0 && (

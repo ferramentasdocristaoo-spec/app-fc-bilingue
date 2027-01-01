@@ -133,7 +133,7 @@ const LoginPage = () => {
           <img src={appLogo(idioma)} alt={t("appName")} className="w-20 h-20 object-contain mx-auto" />
           {cheio && (
             <section aria-labelledby="login-cheio">
-              <h1 id="login-cheio" ref={titulo} tabIndex={-1}>{t(`login.cheio_${cheio.grupo}`, { max: cheio.max })}</h1>
+              <h1 id="login-cheio" ref={titulo} tabIndex={-1}>{t(`login.cheio_${cheio.grupo}`, { max: cheio.max, count: cheio.max })}</h1>
               <p>{t("login.cheioTexto")}</p>
               {cheio.faltam > 1 && <p className="massin-soma">{t("login.cheioMais", { n: cheio.faltam })}</p>}
               {navegador.sistema === "iphone" && cheio.aparelhos.some((a) => a.sistema === "iphone" && a.navegador === "safari" && !a.instalado) && <p className="massin-dica">{t("login.cheioIphone")}</p>}

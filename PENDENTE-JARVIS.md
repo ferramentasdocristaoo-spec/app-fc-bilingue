@@ -14,6 +14,8 @@ Ramo local `login-aparelhos` (worktree `wt-aparelhos`), em cima de d3aa967 (Meu 
 6. **Ligar o login por código:** `SELECT public.fc_login_ligar(30);` (30 dias de transição). Logo depois, testar com a conta do dono. **Desligar na hora:** `SELECT public.fc_login_desligar();`
 7. **Ligar o aviso de vencimento** (separado): `UPDATE public.vencimento_config SET ligado = true;` Desligar: `= false`.
 
+**Limite do dono (01/01/2027): 3 dispositivos = 2 de mão (celular + tablet ou 2 celulares) + 1 computador; 30 dias sem uso pede o código.** Está em `20270104010000_limite_tres.sql` (só configuração): FALTA rodar no banco ANTES do passo 6, junto com a publicação da tela deste commit. Até lá o banco está em 3 + 2, desligado.
+
 **Limites, todos em `login_config`** (ex.: depois de melhorar o Resend: `UPDATE public.login_config SET codigos_dia = 500, avisos_email_dia = 200, emails_dia = 800;`): 3 celulares/tablets + 2 computadores; celular 180 dias e computador 30 dias sem uso pedem código; computador emprestado 12 h; código de 15 min e 5 erros; 3 códigos por hora e 6 por dia por pessoa; 20 por endereço; 60 por dia no total; 15 avisos por e-mail por dia; 85 somando a venda.
 **Acabou a cota:** a tela manda para o WhatsApp; no Admin → ficha → Dispositivos → "Liberar uma entrada" gera um código (60 min, um uso, com motivo no histórico).
 
