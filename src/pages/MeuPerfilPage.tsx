@@ -234,8 +234,8 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, aoTent
               </li>
             ))}
           </ul>
-          {!cancelada && <p>{t("assinatura.encerra")}</p>}
-          <p className="massin-linha">{t(cancelada ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
+          {!cancelada && !of.semCobranca && <p>{t("assinatura.encerra")}</p>}
+          <p className="massin-linha">{t(cancelada || of.semCobranca ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
         </section>
       )}
       {of?.tipo === "maior" && <p className="plano-maior">{t("assinatura.maisLongo")}</p>}

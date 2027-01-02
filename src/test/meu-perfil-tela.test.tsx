@@ -129,6 +129,13 @@ describe("Meu plano", () => {
   it("produto antigo do Brasil (a KawaiPay não encerra o plano de outro produto): WhatsApp", async () => {
     acesso.plan = "br_3m"; detalhe = { ...detalhe, sku: "KS10595", plano: "br_3m", meses: 3 }; tela("/meu-perfil/planos"); await soWhats();
   });
+  it("acesso do Brasil liberado à mão, sem pagamento: links do checkout; com pagamento sem produto ou fora do Brasil, WhatsApp", async () => {
+    acesso.plan = "br_3m"; detalhe = { ...detalhe, sku: null, plano: "br_3m", moeda: null, valor: null, meses: null, renova: "nao_sei" };
+    const r = tela("/meu-perfil/planos"); await screen.findByText("Mudar para 12 meses"); expect(links()).toHaveLength(2);
+    for (const l of links()) { expect(l).toContain("/10609?price="); expect(l).toContain("email=ana%2Bfc%40exemplo.com"); } expect(screen.queryByText(/plano atual é encerrado/)).toBeNull(); r.unmount();
+    detalhe = { ...detalhe, valor: 49.9 }; const s = tela("/meu-perfil/planos"); await soWhats(); s.unmount();
+    acesso.plan = "intl_3m"; detalhe = { ...detalhe, valor: null, plano: "intl_3m" }; tela("/meu-perfil/planos"); await soWhats();
+  });
   it("produto desconhecido: WhatsApp", async () => { detalhe = { ...detalhe, sku: "XX" }; tela("/meu-perfil/planos"); await soWhats(); });
   it("cancelada: compra direta, sem a frase de encerrar o plano atual", async () => {
     detalhe = { ...detalhe, renova: "nao" }; moedas = []; tela("/meu-perfil/planos");
