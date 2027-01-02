@@ -212,7 +212,7 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, aoTent
                 <div><dt>{t("assinatura.vence")}</dt><dd>{dia(fim)}</dd></div>
                 {d?.cobranca && <div><dt>{t("assinatura.cobranca")}</dt><dd>{dia(d.cobranca)}</dd></div>}
               </dl>
-              {detalhe && <p>{t(`assinatura.renova_${detalhe.renova}`)}</p>}
+              {detalhe && <p>{t(`assinatura.renova_${of?.tipo === "planos" && of.semCobranca ? "nao" : detalhe.renova}`)}</p>}
             </>
           )}
           {cancelada && fim && <a className="ed-btn ed-btn-primary massin-cheio" target="_blank" rel="noopener noreferrer" onClick={aoComprar}
