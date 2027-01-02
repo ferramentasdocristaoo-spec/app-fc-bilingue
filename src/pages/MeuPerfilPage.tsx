@@ -224,21 +224,24 @@ function MeuPlano({ email, idioma, acesso, detalhe, datas, troca, falhou, aoTent
           <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>
           <p className="massin-soma">{t("assinatura.soma")}</p>
           <ul className="massin-planos">
-            {of.lista.map((o) => (
-              <li key={o.meses}>
-                <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={aoComprar}>
-                  <span className="massin-nome">{t("assinatura.mudarPara", { meses: o.meses })}</span>
-                  <span className="massin-preco">{dinheiro(o.valor, o.moeda)}</span>
-                  <span className="massin-mes">{t("assinatura.porMes", { valor: dinheiro(o.porMes, o.moeda) })}</span>
-                </a>
-              </li>
-            ))}
+            {[1, 3, 6, 12].map((m) => {
+              const o = of.lista.find((x) => x.meses === m);
+              if (!o) return m === of.atual && <li key={m} className="is-atual"><span className="massin-nome">{t(`assinatura.plano${m}`)}</span><span className="massin-seu"><Check aria-hidden="true" />{t("assinatura.seuPlano")}</span></li>;
+              return (
+                <li key={m}>
+                  <a href={o.url} target="_blank" rel="noopener noreferrer" onClick={aoComprar}>
+                    <span className="massin-nome">{m === 1 ? t("assinatura.mudarMensal") : t("assinatura.mudarPara", { meses: m })}</span>
+                    <span className="massin-preco">{dinheiro(o.valor, o.moeda)}</span>
+                    {m > 1 && <span className="massin-mes">{t("assinatura.porMes", { valor: dinheiro(o.porMes, o.moeda) })}</span>}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
           {!cancelada && !of.semCobranca && <p>{t("assinatura.encerra")}</p>}
           <p className="massin-linha">{t(cancelada || of.semCobranca ? "assinatura.checkoutCancelada" : "assinatura.checkout")}</p>
         </section>
       )}
-      {of?.tipo === "maior" && <p className="plano-maior">{t("assinatura.maisLongo")}</p>}
       {of?.tipo === "whatsapp" && (
         <section aria-labelledby="massin-mudar">
           <h2 id="massin-mudar">{t("assinatura.mudar")}</h2>

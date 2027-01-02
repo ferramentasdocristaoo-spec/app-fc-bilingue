@@ -143,12 +143,12 @@ export async function lerTroca(): Promise<Troca> {
 }
 
 /**
- * O que oferecer: planos (botão direto) | whatsapp (o suporte troca) | maior (já está no mais longo) | confirmar (falta o
+ * O que oferecer: planos (botão direto) | whatsapp (o suporte troca) | confirmar (falta o
  * código: só o produto da compra diz a moeda e se a troca encerra o plano atual) | nada (acesso sem data de fim).
  */
 /** Qualquer SKU do produto atual do Brasil (10609): só diz qual checkout abrir. */
 const SKU_BRASIL = "KS10594";
-export type Oferta = { tipo: "planos"; lista: OpcaoPlano[]; semCobranca?: true } | { tipo: "whatsapp" | "maior" | "confirmar" | "nada" };
+export type Oferta = { tipo: "planos"; atual: number; lista: OpcaoPlano[]; semCobranca?: true } | { tipo: "whatsapp" | "confirmar" | "nada" };
 export function oferta(acesso: Acesso, detalhe: Detalhe | null, troca: Troca, email: string): Oferta {
   if (!acesso.expiresAt) return { tipo: "nada" };
   if (!detalhe) return { tipo: troca.pronto ? "confirmar" : "whatsapp" };
@@ -156,10 +156,9 @@ export function oferta(acesso: Acesso, detalhe: Detalhe | null, troca: Troca, em
   const semCobranca = !detalhe.sku && detalhe.valor == null && detalhe.renova !== "sim" && detalhe.renova !== "pix" && /^br_/.test(acesso.plano ?? "");
   const p = planosParaMudar(semCobranca ? SKU_BRASIL : detalhe.sku, acesso.plano, detalhe.meses);
   if (!p) return { tipo: "whatsapp" };
-  if (!p.lista.length) return { tipo: "maior" };
   // Cancelada não cobra mais: não há o que encerrar, a compra é direta em qualquer caso.
   if (!semCobranca && detalhe.renova !== "nao" && !(p.mesmoProduto && troca.moedas.includes(p.moeda))) return { tipo: "whatsapp" };
-  return { tipo: "planos", lista: p.lista.map((o) => ({ ...o, url: comEmail(o.url, email) })), ...(semCobranca ? { semCobranca } : {}) };
+  return { tipo: "planos", atual: p.atual, lista: p.lista.map((o) => ({ ...o, url: comEmail(o.url, email) })), ...(semCobranca ? { semCobranca } : {}) };
 }
 
 // ---------- Volta do checkout ----------

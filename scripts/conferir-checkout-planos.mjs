@@ -10,7 +10,7 @@ const EMAIL = "teste.exemplo@example.com";
 const links = []; let erros = 0;
 for (const [produto, sku] of Object.entries(SKUS)) {
   const d = await (await fetch(`https://app.kawaipay.com/api/checkout-data?id=${produto}`)).json();
-  const { moeda, lista } = planosParaMudar(sku, "x_mensal");
+  const { moeda, lista } = planosParaMudar(sku, "x_mensal"); lista.unshift(planosParaMudar(sku, "x_12m").lista[0]); // o mensal só aparece para quem está em outro plano
   if (d.product?.currency && d.product.currency !== moeda) { erros++; console.log(`✗ ${produto}: moeda ${d.product.currency}, no app ${moeda}`); }
   for (const o of lista) {
     const id = new URL(o.url).searchParams.get("price");

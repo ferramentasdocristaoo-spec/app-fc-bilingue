@@ -16,6 +16,9 @@
 .massin-planos a:hover { background: hsl(var(--accent)); }
 .massin-planos a:focus-visible, .massin input:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .massin-planos li:last-child a { border-width: 2.5px; }
+.massin-planos .is-atual { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; min-height: 64px; padding: 14px 18px; border: 1px solid hsl(var(--rule)); border-radius: 16px; background: hsl(var(--gold-soft) / .45); }
+.massin-seu { display: inline-flex; gap: 8px; align-items: center; font-weight: 600; color: hsl(var(--gold-ink)); }
+.massin-seu svg { width: 20px; height: 20px; }
 .massin-nome { font-weight: 700; }
 .massin-preco { font-size: 1.25rem; font-weight: 700; white-space: nowrap; }
 .massin-mes { grid-column: 1 / -1; color: hsl(var(--ink-2)); }

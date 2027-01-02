@@ -96,7 +96,7 @@ describe("Meu perfil: foto e nome", () => {
     r.unmount(); comChave(); perfil = { ok: false, erro: "banco" };
     tela();
     expect(await screen.findByText(/Não conseguimos abrir sua foto/)).toBeInTheDocument(); expect(screen.queryByRole("button", { name: "Receber o código" })).toBeNull();
-    aba("Planos"); expect(await screen.findByText("Mensal")).toBeInTheDocument(); expect(links()).toHaveLength(3);
+    aba("Planos"); expect(await screen.findByText("Mensal", { selector: ".massin-plano" })).toBeInTheDocument(); expect(links()).toHaveLength(3);
   });
   it("recorte nunca sai da foto", () => {
     const t = { w: 1000, h: 600 };
@@ -111,7 +111,7 @@ describe("Meu plano", () => {
   beforeEach(comChave);
   it("Brasil: botão direto com preço, por mês, e-mail e plano no link; sem o plano que ela já tem", async () => {
     tela("/meu-perfil/planos");
-    expect(await screen.findByText("Mensal")).toBeInTheDocument();
+    expect(await screen.findByText("Mensal", { selector: ".massin-plano" })).toBeInTheDocument();
     expect(screen.getByText("20 de janeiro de 2027")).toBeInTheDocument();
     expect(screen.getByText(/não se perde: vira dias a mais/)).toBeInTheDocument();
     expect(screen.getByText(/encerrado quando o novo for pago/)).toBeInTheDocument();
@@ -131,7 +131,7 @@ describe("Meu plano", () => {
   });
   it("acesso do Brasil liberado à mão, sem pagamento: links do checkout; com pagamento sem produto ou fora do Brasil, WhatsApp", async () => {
     acesso.plan = "br_3m"; detalhe = { ...detalhe, sku: null, plano: "br_3m", moeda: null, valor: null, meses: null, renova: "nao_sei" };
-    const r = tela("/meu-perfil/planos"); await screen.findByText("Mudar para 12 meses"); expect(links()).toHaveLength(2);
+    const r = tela("/meu-perfil/planos"); await screen.findByText("Mudar para 12 meses"); expect(links()).toHaveLength(3); expect(screen.getByText("Mudar para o mensal")).toBeInTheDocument(); expect(screen.getByText("Seu plano atual").closest("li")).toHaveTextContent("3 meses");
     for (const l of links()) { expect(l).toContain("/10609?price="); expect(l).toContain("email=ana%2Bfc%40exemplo.com"); } expect(screen.queryByText(/plano atual é encerrado/)).toBeNull(); expect(screen.getByText(/Não renova sozinho/)).toBeInTheDocument(); r.unmount();
     detalhe = { ...detalhe, valor: 49.9 }; const s = tela("/meu-perfil/planos"); await soWhats(); s.unmount();
     acesso.plan = "intl_3m"; detalhe = { ...detalhe, valor: null, plano: "intl_3m" }; tela("/meu-perfil/planos"); await soWhats();
@@ -156,7 +156,7 @@ describe("Meu plano", () => {
     await screen.findByText("Seu acesso não tem data para acabar."); expect(links()).toEqual([]); r.unmount();
     acesso = { status: "ok", plan: "br_12m", expires_at: FIM };
     tela("/meu-perfil/planos");
-    await screen.findByText("Você já está no plano mais longo."); expect(links()).toEqual([]);
+    await screen.findByText("Mudar para o mensal"); expect(links()).toHaveLength(3); expect(screen.getByText("Seu plano atual").closest("li")).toHaveTextContent("12 meses");
   });
   it("servidor não abriu a sessão: avisa com tentar de novo, não pede código e o plano manda para o WhatsApp", async () => {
     abre = false; moedas = null; detalhe = null; localStorage.clear(); tela("/meu-perfil");
@@ -165,8 +165,8 @@ describe("Meu plano", () => {
   });
   it("abre em Perfil; /minha-assinatura e #plano abrem em Planos; Dispositivos só com o login por código ligado", async () => {
     const r = tela("/meu-perfil"); await screen.findByLabelText("Seu nome"); expect(screen.getByRole("link", { name: "Perfil" })).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByText("Mensal")).toBeNull(); expect(screen.queryByRole("link", { name: "Meus dispositivos" })).toBeNull(); r.unmount();
-    for (const rota of ["/minha-assinatura", "/meu-perfil#plano"]) { const x = tela(rota); await screen.findByText("Mensal"); expect(screen.getByRole("link", { name: "Planos" })).toHaveAttribute("aria-current", "page"); x.unmount(); }
+    expect(screen.queryByText("Mensal", { selector: ".massin-plano" })).toBeNull(); expect(screen.queryByRole("link", { name: "Meus dispositivos" })).toBeNull(); r.unmount();
+    for (const rota of ["/minha-assinatura", "/meu-perfil#plano"]) { const x = tela(rota); await screen.findByText("Mensal", { selector: ".massin-plano" }); expect(screen.getByRole("link", { name: "Planos" })).toHaveAttribute("aria-current", "page"); x.unmount(); }
   });
   it("datas do período, próxima cobrança e dias de bônus só quando o servidor comprova", async () => {
     const fim = diaBrasilia(new Date(Date.now() + 392 * 86_400_000)), inicio = diaBrasilia();
@@ -178,9 +178,9 @@ describe("Meu plano", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
     expect(screen.getByText("Oficina de Sermões")).toBeInTheDocument(); expect(screen.queryByText("Livraria")).toBeNull();
     r.unmount();
-    datas = { ...datas, bonus: null }; const s = tela("/meu-perfil/planos"); await screen.findByText("12 meses"); expect(screen.queryByText(/bônus/)).toBeNull(); s.unmount();
+    datas = { ...datas, bonus: null }; const s = tela("/meu-perfil/planos"); await screen.findByText("12 meses", { selector: ".massin-plano" }); expect(screen.queryByText(/bônus/)).toBeNull(); s.unmount();
     // Datas de outro período (renovou no meio da leitura): só a validade.
-    datas = { ...datas, fim: "2026-01-01", bonus: 27 }; tela("/meu-perfil/planos"); await screen.findByText("12 meses"); expect(screen.queryByText("Começou em")).toBeNull();
+    datas = { ...datas, fim: "2026-01-01", bonus: 27 }; tela("/meu-perfil/planos"); await screen.findByText("12 meses", { selector: ".massin-plano" }); expect(screen.queryByText("Começou em")).toBeNull();
   });
   it("volta do checkout: confere sozinha até o pagamento entrar", async () => {
     tela("/meu-perfil/planos");
@@ -196,7 +196,7 @@ describe("Meu plano", () => {
     acesso = { ...acesso, plan: "br_12m", expires_at: "2028-01-20T12:00:00Z" };
     await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
     expect(screen.getByText("Pagamento confirmado. Seu plano já mudou.")).toBeInTheDocument();
-    expect(screen.getByText("12 meses")).toBeInTheDocument();
+    expect(screen.getByText("12 meses", { selector: ".massin-plano" })).toBeInTheDocument();
     expect(screen.queryByText(/Conferindo o pagamento/)).toBeNull();
     const n = rpc.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
@@ -206,7 +206,7 @@ describe("Meu plano", () => {
     rede = false; tela("/meu-perfil/planos");
     const b = await screen.findByRole("button", { name: "Tentar de novo" });
     rede = true; fireEvent.click(b);
-    await waitFor(() => expect(screen.getByText("Mensal")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Mensal", { selector: ".massin-plano" })).toBeInTheDocument());
   });
 });
 
@@ -217,7 +217,7 @@ describe("catálogo e textos", () => {
     for (const [sku, plano, id, moeda] of casos) {
       const p = planosParaMudar(sku, plano)!, l = p.lista;
       expect(p.mesmoProduto, sku).toBe(sku !== "KS10595"); expect(p.moeda).toBe(moeda);
-      expect(l.map((o) => o.meses), sku).toEqual(plano.endsWith("3m") ? [6, 12] : plano.endsWith("6m") ? [12] : [3, 6, 12]);
+      expect(l.map((o) => o.meses), sku).toEqual(plano.endsWith("3m") ? [1, 6, 12] : plano.endsWith("6m") ? [1, 3, 12] : [3, 6, 12]);
       for (const o of l) { expect(o.moeda).toBe(moeda); expect(o.url).toMatch(new RegExp(`/checkout/${id}\\?price=[0-9a-f-]{36}$`)); }
     }
     expect(planosParaMudar(null, "intl_mensal")).toBeNull();

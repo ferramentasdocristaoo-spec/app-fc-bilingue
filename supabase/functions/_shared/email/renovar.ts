@@ -188,19 +188,19 @@ const SKU_DE_OUTRO_PRODUTO = new Set([
 ]);
 
 /**
- * Planos mais longos que o atual, no produto que a pessoa JÁ paga (nunca o plano que ela já tem: para a KawaiPay, igual não
+ * Todos os outros planos, maiores e menores (dono, 01/01/2027), no produto que a pessoa JÁ paga (nunca o plano que ela já tem: para a KawaiPay, igual não
  * é troca). O produto sai do SKU gravado na compra (é ele que diz a moeda); sem SKU conhecido ou sem saber o período atual
  * devolve null: nunca chuta. `meses` é o período da última cobrança, para plano com nome antigo.
  * mesmoProduto = false: comprar aqui NÃO encerra a assinatura atual.
  */
-export function planosParaMudar(sku: string | null | undefined, plano: string | null | undefined, meses?: number | null): { moeda: string; mesmoProduto: boolean; lista: OpcaoPlano[] } | null {
+export function planosParaMudar(sku: string | null | undefined, plano: string | null | undefined, meses?: number | null): { moeda: string; mesmoProduto: boolean; atual: number; lista: OpcaoPlano[] } | null {
   const prod: Produto | undefined = sku ? SKU_PRODUTO[sku] : undefined;
   const atual = mesesDoPlano(plano) ?? meses;
   if (!prod || !atual) return null;
   const valores = prod.moeda === "BRL" ? VALOR_BR : VALOR_FORA;
-  const lista = ([3, 6, 12] as const).filter((m) => m > atual).map((m) => ({
+  const lista = ([1, 3, 6, 12] as const).filter((m) => m !== atual).map((m) => ({
     meses: m, valor: valores[m], porMes: Math.round(Math.round(valores[m] * 100) / m) / 100, moeda: prod.moeda,
     url: `${CK}/${prod.id}${prod.precos[m] ? `?price=${prod.precos[m]}` : ""}`,
   }));
-  return { moeda: prod.moeda, mesmoProduto: !SKU_DE_OUTRO_PRODUTO.has(sku!), lista };
+  return { moeda: prod.moeda, mesmoProduto: !SKU_DE_OUTRO_PRODUTO.has(sku!), atual, lista };
 }
